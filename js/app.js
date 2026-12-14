@@ -14,9 +14,9 @@ import {
   normalizeForSwipe,
   getWordKeySequence,
   gridCoordsToKeyId,
-} from './layout.js?v=11';
-import { CURRICULUM, generateLessonItems } from './corpus.js?v=11';
-import { KasrozSwipeDecoder } from './swipe-decoder.js?v=11';
+} from './layout.js?v=12';
+import { CURRICULUM, generateLessonItems } from './corpus.js?v=12';
+import { KasrozSwipeDecoder } from './swipe-decoder.js?v=12';
 import {
   hydrateState,
   loadState,
@@ -30,7 +30,7 @@ import {
   flushSyncBeacon,
   logAttemptTelemetry,
   getSyncStatus,
-} from './storage.js?v=11';
+} from './storage.js?v=12';
 import {
   computeWpm,
   canonicalWordKey,
@@ -45,8 +45,8 @@ import {
   pickNextFlowWord,
   getRecentTimingAverages,
   refreshAllWordStats,
-} from './srs.js?v=11';
-import { sound, triggerHaptic } from './audio.js?v=11';
+} from './srs.js?v=12';
+import { sound, triggerHaptic } from './audio.js?v=12';
 
 /* ---------- i18n Strings ---------- */
 const I18N = {
@@ -107,10 +107,14 @@ const I18N = {
     resetProgress: 'Fortschritt zurücksetzen',
     copyStatsBtn: 'Stats kopieren',
     importStatsBtn: 'Importieren',
+    importModalTitle: 'Stats importieren',
+    importModalSub: 'Füge dein vollständiges Stats-JSON ein (kein Zeichenlimit) oder nutze die Zwischenablage.',
+    importFromClipboard: '📋 Aus Zwischenablage',
+    confirmImportBtn: 'Importieren',
     copiedStats: '✓ Kopiert!',
-    importPrompt: 'Füge dein kopiertes Stats-JSON ein:',
-    importDone: '✓ Importiert!',
-    importInvalid: 'Ungültiges Stats-JSON.',
+    importDone: (w, n) => `✓ Importiert: ${w} Wörter (${n} Wort-Einträge)`,
+    importInvalid: 'Ungültiges oder abgeschnittenes Stats-JSON.',
+    importClipboardDenied: 'Bitte füge den Text manuell in das Textfeld oben ein.',
     drillProblemsOnly: 'Nur Problemwörter',
     drillWeakNow: 'Smart SRS starten →',
     settingsTitle: 'Einstellungen',
@@ -245,10 +249,14 @@ const I18N = {
     resetProgress: 'Reset Progress',
     copyStatsBtn: 'Copy Stats',
     importStatsBtn: 'Import',
+    importModalTitle: 'Import Stats',
+    importModalSub: 'Paste your full Stats JSON (no length limit) or import directly from your clipboard.',
+    importFromClipboard: '📋 Paste from Clipboard',
+    confirmImportBtn: 'Import',
     copiedStats: '✓ Copied!',
-    importPrompt: 'Paste your exported Stats JSON:',
-    importDone: '✓ Imported!',
-    importInvalid: 'Invalid Stats JSON.',
+    importDone: (w, n) => `✓ Imported: ${w} words (${n} tracked words)`,
+    importInvalid: 'Invalid or truncated Stats JSON.',
+    importClipboardDenied: 'Please paste your JSON manually into the box above.',
     drillProblemsOnly: 'Problem Words Only',
     drillWeakNow: 'Start Smart SRS →',
     settingsTitle: 'Settings',
@@ -455,6 +463,11 @@ const el = {
   resetProgressBtn: document.getElementById('resetProgressBtn'),
   copyStatsBtn: document.getElementById('copyStatsBtn'),
   importStatsBtn: document.getElementById('importStatsBtn'),
+  importModal: document.getElementById('importModal'),
+  importStatsTextarea: document.getElementById('importStatsTextarea'),
+  importStatusMsg: document.getElementById('importStatusMsg'),
+  importFromClipboardBtn: document.getElementById('importFromClipboardBtn'),
+  confirmImportBtn: document.getElementById('confirmImportBtn'),
   drillProblemsOnlyBtn: document.getElementById('drillProblemsOnlyBtn'),
   drillWeakBtn: document.getElementById('drillWeakBtn'),
 
@@ -2469,15 +2482,15 @@ function bindEvents() {
     }
   });
 
-  el.importStatsBtn.addEventListener('click', () => {
-    const raw = window.prompt(t('importPrompt'));
-    if (!raw || !raw.trim()) return;
+  function applyImportedJson(raw) {
+    if (!raw || !raw.trim()) return false;
     try {
       const parsed = JSON.parse(raw.trim());
       const src = parsed?.state && typeof parsed.state === 'object' ? parsed.state : parsed;
       if (!src || typeof src !== 'object' || (!src.wordStats && !src.totals)) {
-        window.alert(t('importInvalid'));
-        return;
+        el.importStatusMsg.textContent = t('importInvalid');
+        el.importStatusMsg.style.color = 'var(--danger)';
+        return false;
       }
       state = hydrateState(src);
       refreshAllWordStats(state.wordStats);
@@ -2485,12 +2498,42 @@ function bindEvents() {
       applySettingsToUI();
       startStage(currentStage);
       renderAnalyticsModal();
-      const orig = el.importStatsBtn.textContent;
-      el.importStatsBtn.textContent = t('importDone');
-      setTimeout(() => { el.importStatsBtn.textContent = orig; }, 2000);
+
+      const wordsDone = state.totals?.wordsCompleted || 0;
+      const tracked = Object.keys(state.wordStats || {}).length;
+      el.importStatusMsg.textContent = t('importDone')(wordsDone, tracked);
+      el.importStatusMsg.style.color = 'var(--success)';
+      setTimeout(() => closeModal('importModal'), 900);
+      return true;
     } catch {
-      window.alert(t('importInvalid'));
+      el.importStatusMsg.textContent = t('importInvalid');
+      el.importStatusMsg.style.color = 'var(--danger)';
+      return false;
     }
+  }
+
+  el.importStatsBtn.addEventListener('click', () => {
+    el.importStatsTextarea.value = '';
+    el.importStatusMsg.textContent = '';
+    el.importStatusMsg.style.color = '';
+    openModal('importModal');
+    setTimeout(() => el.importStatsTextarea.focus(), 50);
+  });
+
+  el.importFromClipboardBtn.addEventListener('click', async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      el.importStatsTextarea.value = text;
+      applyImportedJson(text);
+    } catch {
+      el.importStatusMsg.textContent = t('importClipboardDenied');
+      el.importStatusMsg.style.color = 'var(--amber)';
+      el.importStatsTextarea.focus();
+    }
+  });
+
+  el.confirmImportBtn.addEventListener('click', () => {
+    applyImportedJson(el.importStatsTextarea.value);
   });
 
   el.resetProgressBtn.addEventListener('click', () => {

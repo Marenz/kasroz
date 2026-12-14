@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>KASROZ · Deutsch Tastatur-Trainer</title>
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <div class="app-shell">
@@ -422,6 +422,28 @@
     </div>
   </div>
 
+  <!-- Import / Export Stats Modal -->
+  <div id="importModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <h2 id="importModalTitle" data-i18n="importModalTitle">Stats importieren</h2>
+          <p class="modal-sub" data-i18n="importModalSub">Füge dein vollständiges Stats-JSON ein (kein Zeichenlimit) oder nutze die Zwischenablage.</p>
+        </div>
+        <button class="close-btn" data-close="importModal" type="button" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="custom-text-panel" style="border-top:none;padding-top:0;">
+        <textarea id="importStatsTextarea" rows="7" placeholder='{"totals":...,"wordStats":...}' spellcheck="false"></textarea>
+        <div id="importStatusMsg" class="modal-sub"></div>
+        <div class="modal-footer" style="margin-top:4px;">
+          <button id="importFromClipboardBtn" class="ghost-btn accent-btn" type="button" data-i18n="importFromClipboard">📋 Aus Zwischenablage</button>
+          <button id="confirmImportBtn" class="primary-btn" type="button" data-i18n="confirmImportBtn">Importieren</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Session Complete Modal -->
   <div id="summaryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
     <div class="modal-panel modal-wide summary-panel">
@@ -482,6 +504,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=11"></script>
+  <script type="module" src="./js/app.js?v=12"></script>
 </body>
 </html>
