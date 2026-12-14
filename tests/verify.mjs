@@ -323,6 +323,38 @@ console.log('Running KASROZ Deutsch Trainer verification suite...\n');
   });
   assert.equal(vonRealPass.masteryOutcome, 'passed_unassisted', 'Fast swipe (475ms) with 967ms thumb travel must pass');
 
+  // 'auf' at 1314ms react + blazing 423ms swipe (85 WPM active!) fits flex cap & total budget -> passes!
+  const aufFlexPass = recordWordTimingAndSRS(ws, 'auf', {
+    reactionMs: 1314,
+    execMs: 423,
+    errors: 0,
+    usedHelp: false,
+    masteryPreset: 'standard',
+    now: (now += 10_000),
+  });
+  assert.equal(aufFlexPass.masteryOutcome, 'passed_unassisted', 'Blazing 423ms swipe should flex up to 1380ms reaction');
+
+  // Longer 6-letter 'werden' gets length-scaled reaction headroom (1417ms react + 1351ms exec passes, 2052ms+2929ms fails)
+  const werdenPass = recordWordTimingAndSRS(ws, 'werden', {
+    reactionMs: 1417,
+    execMs: 1351,
+    errors: 0,
+    usedHelp: false,
+    masteryPreset: 'standard',
+    now: (now += 10_000),
+  });
+  assert.equal(werdenPass.masteryOutcome, 'passed_unassisted', '6-letter werden at 1417ms react + 1351ms exec must pass');
+
+  const werdenSlow = recordWordTimingAndSRS(ws, 'werden', {
+    reactionMs: 2052,
+    execMs: 2929,
+    errors: 0,
+    usedHelp: false,
+    masteryPreset: 'standard',
+    now: (now += 10_000),
+  });
+  assert.equal(werdenSlow.masteryOutcome, 'too_slow');
+
   // Short 2-letter word ("in") with 947ms reaction + 276ms swipe MUST pass fairly!
   const shortWordFair = recordWordTimingAndSRS(ws, 'in', {
     reactionMs: 947,

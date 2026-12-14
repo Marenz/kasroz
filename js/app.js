@@ -14,9 +14,9 @@ import {
   normalizeForSwipe,
   getWordKeySequence,
   gridCoordsToKeyId,
-} from './layout.js?v=13';
-import { CURRICULUM, generateLessonItems } from './corpus.js?v=13';
-import { KasrozSwipeDecoder } from './swipe-decoder.js?v=13';
+} from './layout.js?v=14';
+import { CURRICULUM, generateLessonItems } from './corpus.js?v=14';
+import { KasrozSwipeDecoder } from './swipe-decoder.js?v=14';
 import {
   hydrateState,
   loadState,
@@ -30,7 +30,7 @@ import {
   flushSyncBeacon,
   logAttemptTelemetry,
   getSyncStatus,
-} from './storage.js?v=13';
+} from './storage.js?v=14';
 import {
   computeWpm,
   canonicalWordKey,
@@ -45,8 +45,8 @@ import {
   pickNextFlowWord,
   getRecentTimingAverages,
   refreshAllWordStats,
-} from './srs.js?v=13';
-import { sound, triggerHaptic } from './audio.js?v=13';
+} from './srs.js?v=14';
+import { sound, triggerHaptic } from './audio.js?v=14';
 
 /* ---------- i18n Strings ---------- */
 const I18N = {
@@ -626,15 +626,23 @@ function shouldShowGuide() {
   if (mode === 'always') return true;
   if (mode === 'mistake') return showGuideForWord;
   // 'auto' 2-phase mastery scaffolding:
-  // Show help during guided learning (first 2 clean reps) or on mistake recovery.
-  // Once guidedReps >= 2, hide help automatically so the learner proves unassisted speed mastery!
+  // 1) Show help during guided learning (first 10 clean reps) or on mistake recovery.
+  // 2) If stuck in unassisted phase with 3+ consecutive misses/too_slow (e.g. long zigzag "werden"),
+  //    offer a 1-attempt guide refresher to re-anchor the spatial path cleanly!
   if (showGuideForWord) return true;
   const target = currentWord();
   if (!target) return true;
   const rec = state.wordStats[canonicalWordKey(target)];
   if (!rec) return true;
   const guided = typeof rec.guidedReps === 'number' ? rec.guidedReps : Math.min(REQUIRED_GUIDED_REPS, rec.reps || 0);
-  return guided < REQUIRED_GUIDED_REPS;
+  if (guided < REQUIRED_GUIDED_REPS) return true;
+
+  if (!isWordMastered(rec) && Array.isArray(rec.recent) && rec.recent.length >= 3) {
+    const last3 = rec.recent.slice(-3);
+    const allStuckUnassisted = last3.every((r) => !r.usedHelp && (r.masteryOutcome === 'too_slow' || r.errors > 0));
+    if (allStuckUnassisted) return true;
+  }
+  return false;
 }
 
 /* ---------- SVG Swipe Path Guide (Letter-Safe Halo Design) ---------- */
@@ -1207,7 +1215,9 @@ function handleSwipeGesture(normPoints) {
   const exactMatch = top.word === coreLower || top.base === coreBase || Boolean(closeRunnerUp);
 
   if (exactMatch) {
-    const perKeyMs = elapsedMs ? Math.round(elapsedMs / Math.max(1, coreBase.length)) : null;
+    // Attribute real motor execution time per letter (excluding reaction/pause latency) to the KASROZ key heatmap
+    const actualExecMs = wordFirstInputAt ? Math.max(60, Math.round(now - wordFirstInputAt)) : null;
+    const perKeyMs = actualExecMs ? Math.round(actualExecMs / Math.max(1, coreBase.length)) : null;
     for (const ch of coreBase) {
       recordKeyAttempt(state, ch, true, perKeyMs);
     }
@@ -1243,6 +1253,13 @@ function onSwipeMiss(gotWord, wantWord, candidates) {
   const base = normalizeForSwipe(wantWord);
   for (const ch of base) {
     sessionWeakKeys[ch] = (sessionWeakKeys[ch] || 0) + 1;
+  }
+  // Attribute swipe friction softly to the anchor keys (start & end) so the KASROZ heatmap stays honest for swipers
+  if (base.length > 0) {
+    recordKeyAttempt(state, base[0], false, null);
+    if (base.length > 1 && base[base.length - 1] !== base[0]) {
+      recordKeyAttempt(state, base[base.length - 1], false, null);
+    }
   }
 
   sound.playError();
@@ -1465,9 +1482,12 @@ function computeSessionTimingAverages() {
   let sumTotal = 0;
   let sumChars = 0;
   for (const log of sessionWordLogs) {
-    sumReact += log.reactionMs;
-    sumExec += log.execMs;
-    sumTotal += log.totalMs;
+    // Cap distracted >3.5s pauses so one glance away doesn't tank session averages
+    const r = Math.min(log.reactionMs, 3500);
+    const ex = Math.min(log.execMs, 3500);
+    sumReact += r;
+    sumExec += ex;
+    sumTotal += r + ex;
     sumChars += canonicalWordKey(log.word).length || log.word.length;
   }
   const n = sessionWordLogs.length;
@@ -1659,9 +1679,10 @@ function shakeActiveWord() {
 }
 
 function renderLastWordTelemetry(word, srsResult, wasRequeued) {
-  const { attempt, record, thresholds, maxExecMs, slowReason, masteryOutcome } = srsResult;
-  const reactClass = attempt.reactionMs <= thresholds.maxReactionMs ? 't-good' : attempt.reactionMs <= thresholds.maxReactionMs * 1.35 ? 't-mid' : 't-slow';
-  const execClass = attempt.execMs <= maxExecMs ? 't-good' : attempt.execMs <= maxExecMs * 1.35 ? 't-mid' : 't-slow';
+  const { attempt, record, thresholds, maxReactionMs, maxExecMs, slowReason, masteryOutcome } = srsResult;
+  const targetReact = maxReactionMs || thresholds.maxReactionMs;
+  const reactClass = attempt.reactionMs <= targetReact ? 't-good' : attempt.reactionMs <= targetReact * 1.25 ? 't-mid' : 't-slow';
+  const execClass = attempt.execMs <= maxExecMs ? 't-good' : attempt.execMs <= maxExecMs * 1.3 ? 't-mid' : 't-slow';
 
   let masteryTag = '';
   if (masteryOutcome === 'passed_unassisted') {
@@ -1669,10 +1690,10 @@ function renderLastWordTelemetry(word, srsResult, wasRequeued) {
   } else if (masteryOutcome === 'too_slow') {
     const msg =
       slowReason === 'reaction'
-        ? t('telemetryTooSlowReact')(formatMs(attempt.reactionMs), formatMs(thresholds.maxReactionMs))
+        ? t('telemetryTooSlowReact')(formatMs(attempt.reactionMs), formatMs(targetReact))
         : slowReason === 'exec'
           ? t('telemetryTooSlowExec')(formatMs(attempt.execMs), formatMs(maxExecMs))
-          : t('telemetryTooSlowBoth')(formatMs(thresholds.maxReactionMs), formatMs(maxExecMs));
+          : t('telemetryTooSlowBoth')(formatMs(targetReact), formatMs(maxExecMs));
     masteryTag = `<span class="status-pill due">${escapeHtml(msg)}</span>`;
   } else if (masteryOutcome === 'ready_no_help') {
     masteryTag = `<span class="status-pill learning">${escapeHtml(t('telemetryReadyBlind')(REQUIRED_UNASSISTED_FAST_REPS))}</span>`;
@@ -1691,7 +1712,18 @@ function renderLastWordTelemetry(word, srsResult, wasRequeued) {
 }
 
 function renderSetMasteryStrip() {
-  if (currentStage.mode !== 'words' || activePoolInfo.activeWords.length === 0) {
+  let stripWords = [];
+  if (currentStage.mode === 'words') {
+    stripWords = activePoolInfo.activeWords;
+  } else if (currentStage.mode === 'adaptive') {
+    stripWords = Object.values(state.wordStats || {})
+      .filter((r) => r.attempts > 0 && (!isWordMastered(r) || r.masteryState === 'problem'))
+      .sort((a, b) => b.problemScore - a.problemScore)
+      .slice(0, state.settings.wordCount || 5)
+      .map((r) => r.word);
+  }
+
+  if (stripWords.length === 0) {
     el.setMasteryStrip.classList.add('hidden');
     return;
   }
@@ -1699,7 +1731,7 @@ function renderSetMasteryStrip() {
   const activeKey = canonicalWordKey(currentWord());
 
   el.setMasteryStrip.classList.remove('hidden');
-  el.setMasteryStrip.innerHTML = activePoolInfo.activeWords
+  el.setMasteryStrip.innerHTML = stripWords
     .map((raw) => {
       const k = canonicalWordKey(raw);
       const rec = state.wordStats[k] || null;

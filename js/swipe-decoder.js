@@ -7,10 +7,10 @@
  * umlauts (ä/ö/ü/ß) from their base keys (a/o/u/s).
  */
 
-import { KEY_MAP, normalizeForSwipe } from './layout.js?v=13';
-import { GERMAN_DICTIONARY } from './corpus.js?v=13';
+import { KEY_MAP, normalizeForSwipe } from './layout.js?v=14';
+import { GERMAN_DICTIONARY } from './corpus.js?v=14';
 
-const RESAMPLE_POINTS = 28;
+const RESAMPLE_POINTS = 36;
 
 function dist(a, b) {
   const dx = a.x - b.x;
@@ -152,7 +152,11 @@ export class KasrozSwipeDecoder {
     const userLen = pathLength(rawPoints);
     const startPt = rawPoints[0];
     const endPt = rawPoints[rawPoints.length - 1];
-    const hintBase = hintWord ? normalizeForSwipe(hintWord) : null;
+    const hintClean = hintWord ? hintWord.replace(/[!?.,;:„“"()]/g, '').toLowerCase() : null;
+    const hintBase = hintClean ? normalizeForSwipe(hintClean) : null;
+    const hintCollapsed = hintBase
+      ? hintBase.split('').filter((ch, i, arr) => i === 0 || arr[i - 1] !== ch).join('')
+      : null;
 
     const scored = [];
 
@@ -192,11 +196,15 @@ export class KasrozSwipeDecoder {
         lenRatio * 0.45 +
         freqPrior;
 
-      // Slight tie-breaker when a homograph shares the exact base path as the target word
-      // (e.g., schon vs schön, hatte vs hätte, wurde vs würde — just like a context LM!)
-      const isHintHomograph = hintBase && tpl.base === hintBase && hintWord && tpl.word === hintWord.replace(/[!?.,;:„“"()]/g, '').toLowerCase();
+      // Slight tie-breaker when a homograph shares the exact base or collapsed path as the target word
+      // (e.g., schon vs schön, das vs dass, wurde vs würde — just like a context LM!)
+      const tplCollapsed = tpl.collapsed.join('');
+      const isHintHomograph =
+        hintClean &&
+        tpl.word === hintClean &&
+        ((hintBase && tpl.base === hintBase) || (hintCollapsed && tplCollapsed === hintCollapsed));
       if (isHintHomograph) {
-        cost -= 0.08;
+        cost -= 0.1;
       }
 
       if (cost < 2.35) {

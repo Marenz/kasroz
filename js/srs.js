@@ -21,9 +21,9 @@ export const REQUIRED_GUIDED_REPS = 10;
 export const REQUIRED_UNASSISTED_FAST_REPS = 5;
 
 export const MASTERY_PRESETS = {
-  relaxed:  { minWpm: 16, maxReactionMs: 1350, reactFlexMs: 250, maxMsPerChar: 340, minExecFloorMs: 680 },
-  standard: { minWpm: 20, maxReactionMs: 1100, reactFlexMs: 180, maxMsPerChar: 260, minExecFloorMs: 550 },
-  fast:     { minWpm: 32, maxReactionMs: 800,  reactFlexMs: 120, maxMsPerChar: 190, minExecFloorMs: 420 },
+  relaxed:  { minWpm: 16, maxReactionMs: 1350, reactFlexMs: 260, reactPerExtraCharMs: 75, maxMsPerChar: 340, minExecFloorMs: 680 },
+  standard: { minWpm: 20, maxReactionMs: 1150, reactFlexMs: 230, reactPerExtraCharMs: 65, maxMsPerChar: 265, minExecFloorMs: 560 },
+  fast:     { minWpm: 32, maxReactionMs: 820,  reactFlexMs: 140, reactPerExtraCharMs: 45, maxMsPerChar: 190, minExecFloorMs: 420 },
 };
 
 export function getMasteryThresholds(preset = 'standard') {
@@ -31,11 +31,20 @@ export function getMasteryThresholds(preset = 'standard') {
 }
 
 /**
+ * Compute target reaction allowance (ms) scaled gently for longer multi-row words
+ * (e.g., 6-letter "werden" gets +195ms planning headroom over 2-3 letter words).
+ */
+export function getMaxReactionMs(charCount, thresholds) {
+  const extraChars = Math.max(0, Math.max(1, charCount) - 3);
+  return (thresholds.maxReactionMs || 1150) + extraChars * (thresholds.reactPerExtraCharMs || 65);
+}
+
+/**
  * Compute max allowed execution time (ms) for a word of given length,
  * ensuring short 2-3 letter words like "in" or "der" aren't unfairly penalized.
  */
 export function getMaxExecMs(charCount, thresholds) {
-  return Math.max(thresholds.minExecFloorMs || 550, Math.max(1, charCount) * (thresholds.maxMsPerChar || 260));
+  return Math.max(thresholds.minExecFloorMs || 560, Math.max(1, charCount) * (thresholds.maxMsPerChar || 265));
 }
 
 // Base intervals in milliseconds for consecutive clean reps
@@ -373,12 +382,13 @@ export function recordWordTimingAndSRS(wordStats, rawWord, {
   rec.lastExecWpm = execWpm;
 
   // Unassisted speed-mastery evaluation (calibrated to real mobile thumb-swipe ergonomics):
-  // A fast swipe execution can compensate slightly for thumb-travel reaction time up to reactFlexMs,
-  // as long as total time fits within the combined budget (maxReactionMs + maxExecMs).
+  // Scales reaction headroom gently for longer multi-row words (e.g. "werden"), and lets fast
+  // swipe execution compensate up to reactFlexMs as long as total time fits the combined budget.
+  const maxReactionMs = getMaxReactionMs(charCount, thresholds);
   const maxExecMs = getMaxExecMs(charCount, thresholds);
-  const maxTotalBudget = thresholds.maxReactionMs + maxExecMs;
-  const hardReactCap = thresholds.maxReactionMs + (thresholds.reactFlexMs || 180);
-  const hardExecCap = maxExecMs + 150;
+  const maxTotalBudget = maxReactionMs + maxExecMs;
+  const hardReactCap = maxReactionMs + (thresholds.reactFlexMs || 230);
+  const hardExecCap = maxExecMs + 160;
 
   const reactOk = cleanReaction <= hardReactCap;
   const execOk = cleanExec <= hardExecCap;
@@ -388,7 +398,7 @@ export function recordWordTimingAndSRS(wordStats, rawWord, {
     ? null
     : !reactOk && !execOk
       ? 'both'
-      : !reactOk || (!totalOk && cleanReaction > thresholds.maxReactionMs)
+      : !reactOk || (!totalOk && cleanReaction > maxReactionMs)
         ? 'reaction'
         : 'exec';
   let masteryOutcome = 'guided'; // 'guided' | 'passed_unassisted' | 'too_slow' | 'missed' | 'ready_no_help'
@@ -480,6 +490,7 @@ export function recordWordTimingAndSRS(wordStats, rawWord, {
     record: rec,
     attempt,
     thresholds,
+    maxReactionMs,
     maxExecMs,
     slowReason,
     masteryOutcome,
@@ -550,63 +561,65 @@ export function buildSmartSRSQueue(wordStats, frequencyPool, { count = 25, now =
     r.masteryState = classifyMasteryState(r);
   }
 
-  // 1. Problem words (sorted worst first)
-  const problems = allStats
-    .filter((r) => r.masteryState === 'problem' || r.problemScore >= 4.5)
+  // 1. Problem & unmastered words you've already started (sorted hardest first!)
+  const startedUnmastered = allStats
+    .filter((r) => !isWordMastered(r) || r.masteryState === 'problem')
     .sort((a, b) => b.problemScore - a.problemScore);
 
-  // 2. Due review words (excluding already listed top problems)
-  const problemSet = new Set(problems.map((p) => p.word));
+  const problems = startedUnmastered.filter((r) => r.masteryState === 'problem' || r.problemScore >= 3.0);
+
+  // 2. Due review words (excluding already listed started unmastered words)
+  const startedSet = new Set(startedUnmastered.map((p) => p.word));
   const due = allStats
-    .filter((r) => !problemSet.has(r.word) && r.dueAt > 0 && r.dueAt <= now)
+    .filter((r) => !startedSet.has(r.word) && r.dueAt > 0 && r.dueAt <= now)
     .sort((a, b) => a.dueAt - b.dueAt);
 
-  // 3. New / unseen high-frequency German words in order
+  // 3. New / unseen high-frequency German words in order (only introduced if you have < 4 active unmastered words!)
   const seenSet = new Set(allStats.map((r) => r.word));
   const unseen = frequencyPool
     .map((w) => canonicalWordKey(w))
     .filter((w) => w && !seenSet.has(w));
 
-  // Build weighted candidate bucket
   const selected = [];
 
-  if (focusProblemsOnly && problems.length > 0) {
-    // Heavily repeat top problem words (up to 3x each, interleaved)
-    const topProbs = problems.slice(0, Math.min(12, problems.length));
+  if (focusProblemsOnly && (problems.length > 0 || startedUnmastered.length > 0)) {
+    const src = problems.length > 0 ? problems : startedUnmastered;
+    const topProbs = src.slice(0, Math.min(10, src.length));
     for (let i = 0; i < count; i++) {
-      // Weight earlier (worse) problems more heavily
-      const idx = i < topProbs.length ? i : Math.floor(Math.pow(Math.random(), 1.5) * topProbs.length);
+      const idx = i < topProbs.length ? i : Math.floor(Math.pow(Math.random(), 1.45) * topProbs.length);
       selected.push(topProbs[idx].word);
     }
     return interleaveNoAdjacent(selected);
   }
 
-  // Balanced Smart SRS mix: ~50% problem words, ~30% due reviews, ~20% new frequency words
-  const maxProblems = Math.min(problems.length, Math.ceil(count * 0.5));
-  const maxDue = Math.min(due.length, Math.ceil(count * 0.35));
-
-  for (let i = 0; i < maxProblems; i++) {
-    selected.push(problems[i].word);
-    // Repeat the worst 3 problem words twice in the round for spaced consolidation!
-    if (i < 3 && selected.length < count) {
-      selected.push(problems[i].word);
+  // Prioritize started unmastered/problem words + overdue SRS reviews before introducing brand-new words
+  const primaryPool = startedUnmastered.slice(0, 8);
+  for (let i = 0; i < primaryPool.length && selected.length < count; i++) {
+    selected.push(primaryPool[i].word);
+    if (i < 4 && selected.length < count) {
+      selected.push(primaryPool[i].word);
     }
   }
-  for (let i = 0; i < maxDue && selected.length < count; i++) {
+  for (let i = 0; i < due.length && selected.length < count; i++) {
     selected.push(due[i].word);
   }
 
-  // Fill remaining slots with next unseen high-frequency German words (or slowest known words)
-  let uIdx = 0;
-  while (selected.length < count && uIdx < unseen.length) {
-    selected.push(unseen[uIdx++]);
+  // Only introduce unseen words if user has fewer than 4 active unmastered words left
+  if (startedUnmastered.length < 4) {
+    let uIdx = 0;
+    while (selected.length < count && uIdx < unseen.length) {
+      selected.push(unseen[uIdx++]);
+    }
   }
 
-  // Fallback if user has seen all words in pool
+  // Top up remaining slots from startedUnmastered or highest-problem known words (never stalling)
   if (selected.length < count) {
-    const fallbackPool = allStats.length > 0
-      ? [...allStats].sort((a, b) => b.problemScore - a.problemScore).map((r) => r.word)
-      : frequencyPool;
+    const fallbackPool =
+      primaryPool.length > 0
+        ? primaryPool.map((r) => r.word)
+        : allStats.length > 0
+          ? [...allStats].sort((a, b) => b.problemScore - a.problemScore).map((r) => r.word)
+          : frequencyPool;
     let fIdx = 0;
     while (selected.length < count && fallbackPool.length > 0) {
       selected.push(fallbackPool[fIdx % fallbackPool.length]);
