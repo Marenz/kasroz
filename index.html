@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KASROZ · Deutsch Tastatur-Trainer</title>
+  <link rel="stylesheet" href="./styles.css?v=11" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">K</div>
+        <div>
+          <h1 class="brand-title">KASROZ <span class="brand-sub">Deutsch</span></h1>
+        </div>
+      </div>
+
+      <button id="stageSelectorBtn" class="stage-pill" type="button" title="Stufe wählen">
+        <span id="stageBadge" class="stage-tier-badge">1</span>
+        <span id="stageTitleLabel" class="stage-pill-text">Top 25 Kernwörter</span>
+        <span class="chevron" aria-hidden="true">▾</span>
+      </button>
+
+      <div class="topbar-actions">
+        <button id="srsQuickBtn" class="srs-quick-btn hidden" type="button" title="Smart SRS & Problemwörter üben">
+          <span class="srs-pulse"></span>
+          <span id="srsQuickLabel">SRS · 0</span>
+        </button>
+
+        <div class="mode-switch" role="group" aria-label="Eingabemodus">
+          <button class="mode-btn" data-mode="hybrid" type="button" data-i18n="modeHybrid">Hybrid</button>
+          <button class="mode-btn" data-mode="swipe" type="button" data-i18n="modeSwipe">Wischen</button>
+          <button class="mode-btn" data-mode="tap" type="button" data-i18n="modeTap">Tippen</button>
+        </div>
+
+        <button id="heatmapBtn" class="icon-btn" type="button" title="Wort-Statistik, SRS & Heatmap" aria-label="Statistik">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="12" width="4" height="9" rx="1"/>
+            <rect x="10" y="7" width="4" height="14" rx="1"/>
+            <rect x="17" y="3" width="4" height="18" rx="1"/>
+          </svg>
+        </button>
+
+        <button id="settingsBtn" class="icon-btn" type="button" title="Einstellungen" aria-label="Einstellungen">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+
+        <button id="langBtn" class="lang-btn" type="button" title="UI Sprache wechseln">DE</button>
+      </div>
+    </header>
+
+    <!-- Main Trainer Area -->
+    <main class="trainer-main">
+      <!-- Live Metrics + Timing Breakdown -->
+      <section class="metrics-bar" aria-label="Fortschritt">
+        <div class="metric" title="Gesamt-WPM (inkl. Reaktionszeit)">
+          <span class="metric-label" data-i18n="metricWpm">WPM</span>
+          <span id="statWpm" class="metric-value">0</span>
+        </div>
+        <div class="metric" title="Reine Eingabe-WPM ab erster Taste (Reaktion → Ende)">
+          <span class="metric-label" data-i18n="metricExecWpm">Aktiv-WPM</span>
+          <span id="statExecWpm" class="metric-value accent-cyan">0</span>
+        </div>
+        <div class="metric" title="Durchschnittliche Reaktionszeit bis zum ersten Tippen/Wischen">
+          <span class="metric-label" data-i18n="metricReaction">Ø Reaktion</span>
+          <span id="statReaction" class="metric-value">–</span>
+        </div>
+        <div class="metric" title="Durchschnittliche Dauer von Reaktion bis Wort-Ende">
+          <span class="metric-label" data-i18n="metricExec">Ø Eingabe</span>
+          <span id="statExec" class="metric-value">–</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label" data-i18n="metricAcc">Genauigkeit</span>
+          <span id="statAcc" class="metric-value">100%</span>
+        </div>
+        <div class="metric" title="Gemeisterte Wörter in dieser Stufe">
+          <span class="metric-label" data-i18n="metricMastered">Gemeistert</span>
+          <span id="statProgress" class="metric-value">0 / 25</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label" data-i18n="metricStreak">Serie</span>
+          <span id="statStreak" class="metric-value accent-amber">0</span>
+        </div>
+        <div class="metrics-controls">
+          <button id="setSizeBtn" class="chip-btn" type="button" title="Aktive Pool-Größe wechseln (3 / 5 / 7 / 10)">
+            <span id="setSizeLabel">Pool: 5</span>
+          </button>
+          <button id="guideToggleBtn" class="chip-btn" type="button" title="Pfad- und Tastenhilfe">
+            <span class="dot"></span>
+            <span id="guideToggleLabel">Hilfe: Auto</span>
+          </button>
+          <button id="restartBtn" class="chip-btn" type="button" title="Zähler zurücksetzen" data-i18n="restartBtn">↻ Reset</button>
+        </div>
+      </section>
+
+      <div class="progress-track" aria-hidden="true">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+
+      <!-- Prompt Stage -->
+      <section class="prompt-card">
+        <div id="unlockToast" class="unlock-toast hidden" aria-live="polite"></div>
+
+        <div class="prompt-top-row">
+          <div class="word-ribbon" id="wordRibbon" aria-live="polite"></div>
+          <span id="wordMetaBadge" class="word-meta-badge hidden"></span>
+        </div>
+
+        <!-- Live Active Pool Mastery Strip -->
+        <div id="setMasteryStrip" class="set-mastery-strip hidden" aria-label="Aktiver Wort-Pool"></div>
+
+        <div class="active-word-stage">
+          <div class="active-word-row">
+            <div id="activeWordDisplay" class="active-word" aria-label="Aktuelles Wort"></div>
+            <div id="nextWordLookahead" class="next-word-lookahead" aria-label="Nächstes Wort"></div>
+          </div>
+          <div id="activeWordHint" class="active-hint"></div>
+        </div>
+
+        <!-- Last-Word Exact Timing Telemetry Strip -->
+        <div id="lastWordTelemetry" class="telemetry-strip is-empty" aria-live="polite">&nbsp;</div>
+      </section>
+
+      <!-- FUTO-style Candidate / Umlaut / Feedback Strip -->
+      <section class="suggestion-bar" id="suggestionBar" aria-live="polite">
+        <div id="suggestionContent" class="suggestion-content">
+          <span class="suggestion-placeholder" data-i18n="swipeOrTapHint">
+            Wische über die Tasten oder tippe Buchstabe für Buchstabe
+          </span>
+        </div>
+      </section>
+
+      <!-- Interactive 8x5 KASROZ Keyboard -->
+      <section class="keyboard-dock" id="keyboardDock">
+        <div class="keyboard-frame size-phone align-center" id="keyboardFrame">
+          <div class="keyboard-grid" id="keyboardGrid" role="application" aria-label="KASROZ Tastatur"></div>
+          <svg class="guide-overlay" id="guideOverlay" aria-hidden="true"></svg>
+          <canvas class="swipe-canvas" id="swipeCanvas" aria-hidden="true"></canvas>
+          <div class="longpress-popup hidden" id="longpressPopup" role="menu"></div>
+        </div>
+      </section>
+
+      <!-- Compact Footer Tip -->
+      <footer class="trainer-footer">
+        <span id="stageTipText" class="stage-tip"></span>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Stage Curriculum Modal -->
+  <div id="stageModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stageModalTitle">
+    <div class="modal-panel modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="stageModalTitle" data-i18n="curriculumTitle">Deutscher KASROZ-Lehrplan</h2>
+          <p class="modal-sub" data-i18n="curriculumSub">Beginne mit den häufigsten Wörtern und arbeite dich zu fließenden Sätzen hoch.</p>
+        </div>
+        <button class="close-btn" data-close="stageModal" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <div id="stageList" class="stage-grid"></div>
+      <div id="customTextPanel" class="custom-text-panel hidden">
+        <label for="customTextInput" data-i18n="customTextLabel">Eigener Übungstext (Deutsch):</label>
+        <textarea id="customTextInput" rows="3" placeholder="Gib deinen eigenen deutschen Text ein..."></textarea>
+        <div class="custom-text-actions">
+          <button id="startCustomBtn" class="primary-btn" type="button" data-i18n="startCustomBtn">Mit diesem Text starten</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3-Tab Analytics, Per-Word SRS & Heatmap Modal -->
+  <div id="heatmapModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="heatmapModalTitle">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header">
+        <div>
+          <h2 id="heatmapModalTitle" data-i18n="analyticsTitle">Wort-Statistik, Smart SRS & Heatmap</h2>
+          <p class="modal-sub">
+            <span data-i18n="analyticsSub">Reaktionszeit, Eingabezeit (Reaktion → Ende), WPM pro Wort & Spaced Repetition.</span>
+            <span id="syncStatusBadge" class="sync-badge"></span>
+          </p>
+        </div>
+        <button class="close-btn" data-close="heatmapModal" type="button" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="tab-bar" role="tablist">
+        <button class="tab-btn active" data-tab="words" type="button" role="tab" data-i18n="tabWords">Wörter & SRS</button>
+        <button class="tab-btn" data-tab="keys" type="button" role="tab" data-i18n="tabKeys">Tasten-Heatmap</button>
+        <button class="tab-btn" data-tab="history" type="button" role="tab" data-i18n="tabHistory">Verlauf</button>
+      </div>
+
+      <!-- TAB 1: Per-Word Timing & SRS Dashboard -->
+      <div id="tabPanelWords" class="tab-panel">
+        <div class="stats-summary-row stats-6" id="srsSummaryRow"></div>
+
+        <div class="word-table-controls">
+          <div class="filter-pills" id="wordFilterPills">
+            <button class="filter-pill active" data-filter="all" type="button" data-i18n="filterAll">Alle</button>
+            <button class="filter-pill" data-filter="problem" type="button" data-i18n="filterProblem">Problemwörter</button>
+            <button class="filter-pill" data-filter="due" type="button" data-i18n="filterDue">Fällig (SRS)</button>
+            <button class="filter-pill" data-filter="mastered" type="button" data-i18n="filterMastered">Sicher</button>
+          </div>
+          <select id="wordSortSelect" class="select-input">
+            <option value="problem" data-i18n="sortProblem">Sort: Problem-Score</option>
+            <option value="reaction" data-i18n="sortReaction">Sort: Langsamste Reaktion</option>
+            <option value="exec" data-i18n="sortExec">Sort: Langsamste Eingabe</option>
+            <option value="total" data-i18n="sortTotal">Sort: Langsamste Gesamtzeit</option>
+            <option value="wpmAsc" data-i18n="sortWpmAsc">Sort: Niedrigste WPM</option>
+            <option value="wpmDesc" data-i18n="sortWpmDesc">Sort: Höchste WPM</option>
+            <option value="errors" data-i18n="sortErrors">Sort: Meiste Fehler</option>
+            <option value="due" data-i18n="sortDue">Sort: Fällig (SRS)</option>
+          </select>
+        </div>
+
+        <div class="word-table-wrap">
+          <table class="word-stats-table" aria-label="Statistik pro Wort">
+            <thead>
+              <tr>
+                <th data-i18n="colWord">Wort</th>
+                <th data-i18n="colStatus">Status</th>
+                <th data-i18n="colAcc">Genauigkeit</th>
+                <th data-i18n="colReact">Reaktion</th>
+                <th data-i18n="colExec">Eingabe</th>
+                <th data-i18n="colTotal">Gesamt</th>
+                <th data-i18n="colWpm">WPM (Ges / Akt)</th>
+                <th data-i18n="colNext">SRS</th>
+              </tr>
+            </thead>
+            <tbody id="wordStatsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 2: Key Mastery Heatmap -->
+      <div id="tabPanelKeys" class="tab-panel hidden">
+        <div class="stats-summary-row" id="totalsSummary"></div>
+
+        <div class="heatmap-legend">
+          <span><i class="swatch swatch-unseen"></i> <span data-i18n="legendUnseen">Neu</span></span>
+          <span><i class="swatch swatch-weak"></i> <span data-i18n="legendWeak">Üben</span></span>
+          <span><i class="swatch swatch-learning"></i> <span data-i18n="legendLearning">Lernend</span></span>
+          <span><i class="swatch swatch-mastered"></i> <span data-i18n="legendMastered">Sicher</span></span>
+        </div>
+
+        <div id="heatmapGrid" class="heatmap-grid"></div>
+
+        <div class="weak-spots-row">
+          <div class="weak-card">
+            <h3 data-i18n="weakKeysHeading">Schwächste Tasten</h3>
+            <div id="weakKeysList" class="tag-list"></div>
+          </div>
+          <div class="weak-card">
+            <h3 data-i18n="weakWordsHeading">Problemwörter</h3>
+            <div id="weakWordsList" class="tag-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Session History -->
+      <div id="tabPanelHistory" class="tab-panel hidden">
+        <div class="word-table-wrap">
+          <table class="word-stats-table" aria-label="Sitzungsverlauf">
+            <thead>
+              <tr>
+                <th data-i18n="colDate">Datum</th>
+                <th data-i18n="colStage">Stufe</th>
+                <th data-i18n="colWpm">WPM (Ges / Akt)</th>
+                <th data-i18n="colReact">Ø Reaktion</th>
+                <th data-i18n="colExec">Ø Eingabe</th>
+                <th data-i18n="colAcc">Genauigkeit</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="modal-footer-left">
+          <button id="resetProgressBtn" class="danger-ghost-btn" type="button" data-i18n="resetProgress">Fortschritt zurücksetzen</button>
+          <button id="copyStatsBtn" class="ghost-btn" type="button" data-i18n="copyStatsBtn">Stats kopieren</button>
+          <button id="importStatsBtn" class="ghost-btn" type="button" data-i18n="importStatsBtn">Importieren</button>
+        </div>
+        <div class="modal-footer-right">
+          <button id="drillProblemsOnlyBtn" class="ghost-btn" type="button" data-i18n="drillProblemsOnly">Nur Problemwörter</button>
+          <button id="drillWeakBtn" class="primary-btn" type="button" data-i18n="drillWeakNow">Smart SRS starten →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle" data-i18n="settingsTitle">Einstellungen</h2>
+        <button class="close-btn" data-close="settingsModal" type="button" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="settings-list">
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingSmartRequeue">Smart-Wiederholung in der Runde</div>
+            <div class="setting-desc" data-i18n="settingSmartRequeueDesc">Wiederholt Fehler- & langsame Problemwörter wenige Wörter später automatisch</div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="settingSmartRequeue" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingMasterySpeed">Meister-Tempo (Freischaltung)</div>
+            <div class="setting-desc" data-i18n="settingMasterySpeedDesc">Zieltempo (5× ohne Hilfe) zum Freischalten neuer Wörter</div>
+          </div>
+          <select id="settingMasteryPreset" class="select-input">
+            <option value="relaxed">Entspannt (Reak ≤1.35s · locker)</option>
+            <option value="standard">Standard (Reak ≤1.1s · flüssig)</option>
+            <option value="fast">Profi (Reak ≤800ms · schnell)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingGuide">Pfad- & Tastenhilfe</div>
+            <div class="setting-desc" data-i18n="settingGuideDesc">Auto zeigt Hilfe & Hinweise 10× pro Wort, danach ohne Hilfe</div>
+          </div>
+          <select id="settingGuideMode" class="select-input">
+            <option value="always">Immer / Always</option>
+            <option value="auto">Auto (10× mit Hilfe → ohne Hilfe)</option>
+            <option value="mistake">Nur bei Fehler</option>
+            <option value="off">Aus / Off</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingWords">Aktiver Wort-Pool</div>
+            <div class="setting-desc" data-i18n="settingWordsDesc">Wie viele Wörter gleichzeitig geübt werden (fließend ohne Stopp)</div>
+          </div>
+          <select id="settingWordCount" class="select-input">
+            <option value="3">3 Wörter (Fokus)</option>
+            <option value="5">5 Wörter (Empfohlen)</option>
+            <option value="7">7 Wörter</option>
+            <option value="10">10 Wörter</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingUmlautTap">Umlaute beim Tippen</div>
+            <div class="setting-desc" data-i18n="settingUmlautTapDesc">Streng (lang drücken / äöü-Leiste) oder tolerant (a→ä)</div>
+          </div>
+          <select id="settingUmlautTap" class="select-input">
+            <option value="longpress">Lang drücken / äöü (Exakt)</option>
+            <option value="forgiving">Basis-Taste akzeptieren (a→ä)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingSize">Tastaturgröße</div>
+            <div class="setting-desc" data-i18n="settingSizeDesc">Smartphone-Breite simuliert echte Daumen-Proportionen</div>
+          </div>
+          <select id="settingKbSize" class="select-input">
+            <option value="compact">Kompakt (330px)</option>
+            <option value="phone">Smartphone (420px)</option>
+            <option value="wide">Breit / Tablet (560px)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingAlign">Einhand-Ausrichtung</div>
+            <div class="setting-desc" data-i18n="settingAlignDesc">Links, mittig oder rechts ausrichten</div>
+          </div>
+          <select id="settingAlign" class="select-input">
+            <option value="left">Links</option>
+            <option value="center">Mittig</option>
+            <option value="right">Rechts</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingBlind">Gedächtnis-Modus</div>
+            <div class="setting-desc" data-i18n="settingBlindDesc">Blendet Beschriftungen gemeisterter Tasten langsam aus</div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="settingBlindMode" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingSound">Tastentöne</div>
+            <div class="setting-desc" data-i18n="settingSoundDesc">Sanftes akustisches Feedback</div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="settingSound" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" data-i18n="settingTheme">Erscheinungsbild</div>
+            <div class="setting-desc" data-i18n="settingThemeDesc">Dunkel (OLED-optimiert) oder Hell</div>
+          </div>
+          <select id="settingTheme" class="select-input">
+            <option value="dark">Dunkel (OLED)</option>
+            <option value="light">Hell</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Session Complete Modal -->
+  <div id="summaryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
+    <div class="modal-panel modal-wide summary-panel">
+      <div class="summary-stars" id="summaryStars">★★★</div>
+      <h2 id="summaryTitle" data-i18n="sessionDoneTitle">Runde abgeschlossen!</h2>
+      <p id="summarySubtitle" class="modal-sub"></p>
+
+      <div class="summary-kpis summary-kpis-6">
+        <div class="kpi-box">
+          <span class="kpi-val" id="sumWpm">0</span>
+          <span class="kpi-lbl" data-i18n="metricWpm">Gesamt-WPM</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-val accent-cyan" id="sumExecWpm">0</span>
+          <span class="kpi-lbl" data-i18n="metricExecWpm">Aktiv-WPM</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-val" id="sumReaction">0ms</span>
+          <span class="kpi-lbl" data-i18n="metricReaction">Ø Reaktion</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-val" id="sumExec">0ms</span>
+          <span class="kpi-lbl" data-i18n="metricExec">Ø Eingabe</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-val" id="sumAcc">100%</span>
+          <span class="kpi-lbl" data-i18n="metricAcc">Genauigkeit</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-val" id="sumTime">0s</span>
+          <span class="kpi-lbl" data-i18n="metricTime">Gesamtzeit</span>
+        </div>
+      </div>
+
+      <div id="summaryGateBanner" class="gate-banner hidden"></div>
+
+      <div id="summarySetChecklistWrap" class="summary-weak hidden">
+        <span class="summary-weak-label" data-i18n="sessionSetChecklist">Set-Fortschritt (2× schnell & ohne Hilfe zum Freischalten):</span>
+        <div id="summarySetChecklist" class="set-checklist"></div>
+      </div>
+
+      <div id="summaryProblemWordsWrap" class="summary-weak hidden">
+        <span class="summary-weak-label" data-i18n="sessionProblemWords">Größte Problem- & langsamste Wörter dieser Runde:</span>
+        <div id="summaryProblemWordsList" class="session-word-breakdown"></div>
+      </div>
+
+      <div id="summaryWeakWrap" class="summary-weak hidden">
+        <span class="summary-weak-label" data-i18n="sessionFocusNext">Schwächste Tasten dieser Runde:</span>
+        <div id="summaryWeakTags" class="tag-list"></div>
+      </div>
+
+      <div class="summary-actions">
+        <button id="summaryRepeatBtn" class="primary-btn" type="button" data-i18n="repeatStage">↻ Weiter üben</button>
+        <button id="summaryDrillProblemsBtn" class="ghost-btn accent-btn hidden" type="button" data-i18n="repeatProblemsNow">Problemwörter wiederholen</button>
+        <button id="summaryNextSetBtn" class="primary-btn hidden" type="button" data-i18n="nextSet">Nächstes Set →</button>
+        <button id="summaryNextBtn" class="primary-btn hidden" type="button" data-i18n="nextStage">Nächste Stufe →</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js?v=11"></script>
+</body>
+</html>
