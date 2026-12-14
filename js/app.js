@@ -14,9 +14,9 @@ import {
   normalizeForSwipe,
   getWordKeySequence,
   gridCoordsToKeyId,
-} from './layout.js?v=12';
-import { CURRICULUM, generateLessonItems } from './corpus.js?v=12';
-import { KasrozSwipeDecoder } from './swipe-decoder.js?v=12';
+} from './layout.js?v=13';
+import { CURRICULUM, generateLessonItems } from './corpus.js?v=13';
+import { KasrozSwipeDecoder } from './swipe-decoder.js?v=13';
 import {
   hydrateState,
   loadState,
@@ -30,7 +30,7 @@ import {
   flushSyncBeacon,
   logAttemptTelemetry,
   getSyncStatus,
-} from './storage.js?v=12';
+} from './storage.js?v=13';
 import {
   computeWpm,
   canonicalWordKey,
@@ -45,8 +45,8 @@ import {
   pickNextFlowWord,
   getRecentTimingAverages,
   refreshAllWordStats,
-} from './srs.js?v=12';
-import { sound, triggerHaptic } from './audio.js?v=12';
+} from './srs.js?v=13';
+import { sound, triggerHaptic } from './audio.js?v=13';
 
 /* ---------- i18n Strings ---------- */
 const I18N = {
@@ -104,14 +104,17 @@ const I18N = {
     legendMastered: 'Sicher',
     weakKeysHeading: 'Schwächste Tasten',
     weakWordsHeading: 'Problemwörter',
-    resetProgress: 'Fortschritt zurücksetzen',
-    copyStatsBtn: 'Stats kopieren',
-    importStatsBtn: 'Importieren',
+    resetProgress: 'Reset',
+    exportFileBtn: '⬇ Export (.json)',
+    importStatsBtn: '⬆ Import',
+    copyReportBtn: '📋 Bericht',
     importModalTitle: 'Stats importieren',
-    importModalSub: 'Füge dein vollständiges Stats-JSON ein (kein Zeichenlimit) oder nutze die Zwischenablage.',
+    importModalSub: 'Lade deine exportierte .json-Datei oder füge JSON ein.',
+    importFromFile: '📂 JSON-Datei laden',
     importFromClipboard: '📋 Aus Zwischenablage',
-    confirmImportBtn: 'Importieren',
+    confirmImportBtn: 'Text importieren',
     copiedStats: '✓ Kopiert!',
+    exportedFile: '✓ Gespeichert!',
     importDone: (w, n) => `✓ Importiert: ${w} Wörter (${n} Wort-Einträge)`,
     importInvalid: 'Ungültiges oder abgeschnittenes Stats-JSON.',
     importClipboardDenied: 'Bitte füge den Text manuell in das Textfeld oben ein.',
@@ -246,14 +249,17 @@ const I18N = {
     legendMastered: 'Mastered',
     weakKeysHeading: 'Weakest Keys',
     weakWordsHeading: 'Problem Words',
-    resetProgress: 'Reset Progress',
-    copyStatsBtn: 'Copy Stats',
-    importStatsBtn: 'Import',
+    resetProgress: 'Reset',
+    exportFileBtn: '⬇ Export (.json)',
+    importStatsBtn: '⬆ Import',
+    copyReportBtn: '📋 Report',
     importModalTitle: 'Import Stats',
-    importModalSub: 'Paste your full Stats JSON (no length limit) or import directly from your clipboard.',
-    importFromClipboard: '📋 Paste from Clipboard',
-    confirmImportBtn: 'Import',
+    importModalSub: 'Load your exported .json file or paste JSON below.',
+    importFromFile: '📂 Load .json File',
+    importFromClipboard: '📋 Paste Clipboard',
+    confirmImportBtn: 'Import Text',
     copiedStats: '✓ Copied!',
+    exportedFile: '✓ Saved!',
     importDone: (w, n) => `✓ Imported: ${w} words (${n} tracked words)`,
     importInvalid: 'Invalid or truncated Stats JSON.',
     importClipboardDenied: 'Please paste your JSON manually into the box above.',
@@ -461,9 +467,12 @@ const el = {
   weakWordsList: document.getElementById('weakWordsList'),
   historyBody: document.getElementById('historyBody'),
   resetProgressBtn: document.getElementById('resetProgressBtn'),
+  exportFileBtn: document.getElementById('exportFileBtn'),
   copyStatsBtn: document.getElementById('copyStatsBtn'),
   importStatsBtn: document.getElementById('importStatsBtn'),
   importModal: document.getElementById('importModal'),
+  importFileInput: document.getElementById('importFileInput'),
+  importFromFileBtn: document.getElementById('importFromFileBtn'),
   importStatsTextarea: document.getElementById('importStatsTextarea'),
   importStatusMsg: document.getElementById('importStatusMsg'),
   importFromClipboardBtn: document.getElementById('importFromClipboardBtn'),
@@ -2463,22 +2472,64 @@ function bindEvents() {
     closeModal('heatmapModal');
   });
 
+  // Full lossless JSON file download (for backup, device transfer & deep analysis)
+  el.exportFileBtn.addEventListener('click', () => {
+    const payload = JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        totals: state.totals,
+        settings: state.settings,
+        wordStats: state.wordStats,
+        keyStats: state.keyStats,
+        stageProgress: state.stageProgress,
+        history: state.history,
+      },
+      null,
+      2
+    );
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kasroz-stats-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const orig = el.exportFileBtn.textContent;
+    el.exportFileBtn.textContent = t('exportedFile');
+    setTimeout(() => { el.exportFileBtn.textContent = orig; }, 2000);
+  });
+
+  // Compact report copy (fits easily in any chat message even with hundreds of words!)
   el.copyStatsBtn.addEventListener('click', async () => {
-    const payload = JSON.stringify({
-      exportedAt: new Date().toISOString(),
-      totals: state.totals,
-      settings: state.settings,
-      wordStats: state.wordStats,
-      keyStats: state.keyStats,
-      history: state.history,
-    });
+    const srs = getSRSSummary(state.wordStats);
+    const lines = [
+      `KASROZ Report (${new Date().toISOString().slice(0, 10)})`,
+      `Totals: ${state.totals.wordsCompleted} words (${state.totals.swipesCompleted} swipes, ${state.totals.tapsCompleted} taps) | Preset: ${state.settings.masteryPreset} | Pool: ${state.settings.wordCount}`,
+      `Overall: ${srs.overallTotalWpm} WPM (Active ${srs.overallExecWpm}) | React ${srs.overallAvgReactionMs}ms | Exec ${srs.overallAvgExecMs}ms | Mastered: ${srs.masteredCount}/${srs.trackedWords}`,
+      'Words (word | att/err | recentReact->Exec | wpm/act | g/f | state):',
+    ];
+    const sorted = Object.values(state.wordStats || {})
+      .filter((r) => r.attempts > 0)
+      .sort((a, b) => b.problemScore - a.problemScore || b.attempts - a.attempts);
+    for (const r of sorted) {
+      const avg = getRecentTimingAverages(r);
+      const wpm = computeWpm(r.word.length, avg.recentTotalMs || r.avgTotalMs);
+      const act = computeWpm(r.word.length, avg.recentExecMs || r.avgExecMs);
+      lines.push(
+        `${r.word} | ${r.attempts}x/${r.misses}e | ${avg.recentReactionMs}->${avg.recentExecMs}ms | ${wpm}/${act}wpm | g${r.guidedReps || 0}/f${r.unassistedFastReps || 0} | ${r.masteryState}`
+      );
+    }
+    const report = lines.join('\n');
     try {
-      await navigator.clipboard.writeText(payload);
+      await navigator.clipboard.writeText(report);
       const orig = el.copyStatsBtn.textContent;
       el.copyStatsBtn.textContent = t('copiedStats');
       setTimeout(() => { el.copyStatsBtn.textContent = orig; }, 2000);
     } catch {
-      window.prompt('Stats JSON:', payload);
+      el.importStatsTextarea.value = report;
+      openModal('importModal');
     }
   });
 
@@ -2517,7 +2568,24 @@ function bindEvents() {
     el.importStatusMsg.textContent = '';
     el.importStatusMsg.style.color = '';
     openModal('importModal');
-    setTimeout(() => el.importStatsTextarea.focus(), 50);
+  });
+
+  el.importFromFileBtn.addEventListener('click', () => {
+    el.importFileInput.value = '';
+    el.importFileInput.click();
+  });
+
+  el.importFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      el.importStatsTextarea.value = text;
+      applyImportedJson(text);
+    } catch {
+      el.importStatusMsg.textContent = t('importInvalid');
+      el.importStatusMsg.style.color = 'var(--danger)';
+    }
   });
 
   el.importFromClipboardBtn.addEventListener('click', async () => {

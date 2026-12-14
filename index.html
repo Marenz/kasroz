@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>KASROZ · Deutsch Tastatur-Trainer</title>
-  <link rel="stylesheet" href="./styles.css?v=12" />
+  <link rel="stylesheet" href="./styles.css?v=13" />
 </head>
 <body>
   <div class="app-shell">
@@ -281,9 +281,10 @@
 
       <div class="modal-footer">
         <div class="modal-footer-left">
-          <button id="resetProgressBtn" class="danger-ghost-btn" type="button" data-i18n="resetProgress">Fortschritt zurücksetzen</button>
-          <button id="copyStatsBtn" class="ghost-btn" type="button" data-i18n="copyStatsBtn">Stats kopieren</button>
-          <button id="importStatsBtn" class="ghost-btn" type="button" data-i18n="importStatsBtn">Importieren</button>
+          <button id="resetProgressBtn" class="danger-ghost-btn" type="button" data-i18n="resetProgress">Reset</button>
+          <button id="exportFileBtn" class="ghost-btn" type="button" data-i18n="exportFileBtn">⬇ Export (.json)</button>
+          <button id="importStatsBtn" class="ghost-btn" type="button" data-i18n="importStatsBtn">⬆ Import</button>
+          <button id="copyStatsBtn" class="ghost-btn" type="button" data-i18n="copyReportBtn">📋 Bericht</button>
         </div>
         <div class="modal-footer-right">
           <button id="drillProblemsOnlyBtn" class="ghost-btn" type="button" data-i18n="drillProblemsOnly">Nur Problemwörter</button>
@@ -434,11 +435,15 @@
       </div>
 
       <div class="custom-text-panel" style="border-top:none;padding-top:0;">
-        <textarea id="importStatsTextarea" rows="7" placeholder='{"totals":...,"wordStats":...}' spellcheck="false"></textarea>
-        <div id="importStatusMsg" class="modal-sub"></div>
-        <div class="modal-footer" style="margin-top:4px;">
+        <div class="modal-footer" style="margin-bottom:4px;">
+          <input type="file" id="importFileInput" accept=".json,application/json" class="hidden" />
+          <button id="importFromFileBtn" class="primary-btn" type="button" data-i18n="importFromFile">📂 JSON-Datei laden</button>
           <button id="importFromClipboardBtn" class="ghost-btn accent-btn" type="button" data-i18n="importFromClipboard">📋 Aus Zwischenablage</button>
-          <button id="confirmImportBtn" class="primary-btn" type="button" data-i18n="confirmImportBtn">Importieren</button>
+        </div>
+        <textarea id="importStatsTextarea" rows="6" placeholder='{"totals":...,"wordStats":...}' spellcheck="false"></textarea>
+        <div id="importStatusMsg" class="modal-sub"></div>
+        <div class="custom-text-actions">
+          <button id="confirmImportBtn" class="ghost-btn" type="button" data-i18n="confirmImportBtn">Text importieren</button>
         </div>
       </div>
     </div>
@@ -504,6 +509,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=12"></script>
+  <script type="module" src="./js/app.js?v=13"></script>
 </body>
 </html>
