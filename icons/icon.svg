@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1322"/>
+      <stop offset="100%" stop-color="#070a12"/>
+    </linearGradient>
+    <linearGradient id="swipe" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark OLED background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- Subtle 4-6-6-6-4 KASROZ keycap silhouette grid -->
+  <g fill="#192136" stroke="#2a3552" stroke-width="2">
+    <!-- Row 1 (4 keys) -->
+    <rect x="136" y="106" width="52" height="52" rx="12"/>
+    <rect x="198" y="106" width="52" height="52" rx="12"/>
+    <rect x="260" y="106" width="52" height="52" rx="12"/>
+    <rect x="322" y="106" width="52" height="52" rx="12"/>
+    <!-- Row 2 (6 keys - KASROZ) -->
+    <rect x="74"  y="168" width="52" height="52" rx="12"/>
+    <rect x="136" y="168" width="52" height="52" rx="12"/>
+    <rect x="198" y="168" width="52" height="52" rx="12"/>
+    <rect x="260" y="168" width="52" height="52" rx="12"/>
+    <rect x="322" y="168" width="52" height="52" rx="12"/>
+    <rect x="384" y="168" width="52" height="52" rx="12"/>
+    <!-- Row 3 (6 keys) -->
+    <rect x="74"  y="230" width="52" height="52" rx="12"/>
+    <rect x="136" y="230" width="52" height="52" rx="12"/>
+    <rect x="198" y="230" width="52" height="52" rx="12"/>
+    <rect x="260" y="230" width="52" height="52" rx="12"/>
+    <rect x="322" y="230" width="52" height="52" rx="12"/>
+    <rect x="384" y="230" width="52" height="52" rx="12"/>
+    <!-- Row 4 (6 keys) -->
+    <rect x="74"  y="292" width="52" height="52" rx="12"/>
+    <rect x="136" y="292" width="52" height="52" rx="12"/>
+    <rect x="198" y="292" width="52" height="52" rx="12"/>
+    <rect x="260" y="292" width="52" height="52" rx="12"/>
+    <rect x="322" y="292" width="52" height="52" rx="12"/>
+    <rect x="384" y="292" width="52" height="52" rx="12"/>
+    <!-- Row 5 (4 keys) -->
+    <rect x="136" y="354" width="52" height="52" rx="12"/>
+    <rect x="198" y="354" width="52" height="52" rx="12"/>
+    <rect x="260" y="354" width="52" height="52" rx="12"/>
+    <rect x="322" y="354" width="52" height="52" rx="12"/>
+  </g>
+
+  <!-- Glowing KASROZ swipe trajectory across the grid -->
+  <path d="M 100 194 L 162 256 L 286 194 L 410 194 L 348 256"
+        fill="none" stroke="url(#swipe)" stroke-width="24"
+        stroke-linecap="round" stroke-linejoin="round" opacity="0.25"/>
+  <path d="M 100 194 L 162 256 L 286 194 L 410 194 L 348 256"
+        fill="none" stroke="url(#swipe)" stroke-width="12"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Start & end halo rings -->
+  <circle cx="100" cy="194" r="22" fill="#0b1120" stroke="#38bdf8" stroke-width="8"/>
+  <circle cx="348" cy="256" r="18" fill="#34d399"/>
+
+  <!-- Crisp K monogram badge -->
+  <rect x="198" y="292" width="114" height="114" rx="28" fill="url(#badge)"/>
+  <text x="255" y="373" text-anchor="middle" fill="#ffffff"
+        font-family="Inter, Segoe UI, Roboto, sans-serif" font-size="76" font-weight="800">K</text>
+</svg>

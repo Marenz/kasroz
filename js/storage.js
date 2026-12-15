@@ -4,8 +4,22 @@
 
 const STORAGE_KEY = 'kasroz_deutsch_trainer_v1';
 
+const SUPPORTED_PRACTICE_LANGS = ['de', 'en', 'es', 'fr', 'it', 'pt'];
+
+function detectBrowserPracticeLang() {
+  if (typeof navigator === 'undefined' || !navigator.language) return 'en';
+  const base = navigator.language.slice(0, 2).toLowerCase();
+  return SUPPORTED_PRACTICE_LANGS.includes(base) ? base : 'en';
+}
+
+function detectBrowserUiLang() {
+  if (typeof navigator === 'undefined' || !navigator.language) return 'en';
+  return navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
+}
+
 export const DEFAULT_SETTINGS = {
-  uiLang: 'de',              // 'de' | 'en'
+  uiLang: detectBrowserUiLang(),         // 'de' | 'en'
+  practiceLang: detectBrowserPracticeLang(), // 'de' | 'en' | 'es' | 'fr' | 'it' | 'pt'
   inputMode: 'hybrid',       // 'hybrid' | 'swipe' | 'tap'
   guideMode: 'auto',         // 'always' | 'auto' | 'mistake' | 'off'
   blindMode: false,          // fade out mastered key labels
@@ -20,23 +34,33 @@ export const DEFAULT_SETTINGS = {
   wordCount: 5,
   wordCountCustomized: false,
   lastStageId: null,
-  customText: 'Übung macht den Meister! Mit dem KASROZ-Layout schreibe ich jeden Tag flüssiger auf Deutsch.',
+  onboardingDismissed: false,
+  customText: 'Übung macht den Meister! Practice makes your fingers flow naturally on KASROZ.',
 };
+
+function createEmptyLangBucket() {
+  return {
+    keyStats: {},
+    wordStats: {},
+    weakWords: {},
+    stageProgress: {},
+    stageUnlockedBatch: {},
+    lastStageId: null,
+  };
+}
 
 export function createEmptyState() {
   return {
     settings: { ...DEFAULT_SETTINGS },
-    // Per-key stats: { [keyChar]: { attempts, correct, totalMs, avgMs } }
+    // Active language mirrors (always kept in sync with langBuckets[settings.practiceLang])
     keyStats: {},
-    // Rich per-word timing + SRS stats: { [wordLower]: WordRecord }
     wordStats: {},
-    // Missed words count for spaced repetition: { [wordLower]: count }
     weakWords: {},
-    // Per-stage completion stats: { [stageId]: { sessions, bestWpm, bestAcc, stars } }
     stageProgress: {},
-    // Unlocked mini-set index per stage: { [stageId]: unlockedBatchIndex }
     stageUnlockedBatch: {},
-    // Totals
+    // Per-language isolated progress buckets
+    langBuckets: {},
+    // Global Totals
     totals: {
       wordsCompleted: 0,
       charsTyped: 0,
@@ -46,32 +70,90 @@ export function createEmptyState() {
       streakDays: 1,
       lastPracticeDate: new Date().toISOString().slice(0, 10),
     },
-    history: [], // recent sessions: { date, stageId, wpm, acc, words, mode }
+    history: [], // recent sessions: { date, stageId, lang, wpm, acc, words, mode }
   };
 }
 
 export function hydrateState(parsed) {
   const base = createEmptyState();
   const mergedSettings = { ...DEFAULT_SETTINGS, ...(parsed?.settings || {}) };
-  // Migrate previous untouched default (25) to the new bite-sized 5-word active pool default
+
+  // Preserve German default for existing pre-multilang exports/localStorage
+  if (!parsed?.settings?.practiceLang && parsed?.totals?.wordsCompleted > 0) {
+    mergedSettings.practiceLang = 'de';
+  }
+  if (!SUPPORTED_PRACTICE_LANGS.includes(mergedSettings.practiceLang)) {
+    mergedSettings.practiceLang = 'en';
+  }
   if (!parsed?.settings?.wordCountCustomized && mergedSettings.wordCount === 25) {
     mergedSettings.wordCount = 5;
   }
   if (![3, 5, 7, 10].includes(mergedSettings.wordCount)) {
     mergedSettings.wordCount = 5;
   }
+
+  const activeLang = mergedSettings.practiceLang;
+  const langBuckets = { ...(parsed?.langBuckets || {}) };
+
+  const activeBucket = {
+    ...createEmptyLangBucket(),
+    ...(langBuckets[activeLang] || {}),
+    keyStats: parsed?.keyStats || langBuckets[activeLang]?.keyStats || {},
+    wordStats: parsed?.wordStats || langBuckets[activeLang]?.wordStats || {},
+    weakWords: parsed?.weakWords || langBuckets[activeLang]?.weakWords || {},
+    stageProgress: parsed?.stageProgress || langBuckets[activeLang]?.stageProgress || {},
+    stageUnlockedBatch: parsed?.stageUnlockedBatch || langBuckets[activeLang]?.stageUnlockedBatch || {},
+    lastStageId: mergedSettings.lastStageId || langBuckets[activeLang]?.lastStageId || null,
+  };
+  langBuckets[activeLang] = activeBucket;
+
   return {
     ...base,
     ...(parsed || {}),
     settings: mergedSettings,
     totals: { ...base.totals, ...(parsed?.totals || {}) },
-    keyStats: parsed?.keyStats || {},
-    wordStats: parsed?.wordStats || {},
-    weakWords: parsed?.weakWords || {},
-    stageProgress: parsed?.stageProgress || {},
-    stageUnlockedBatch: parsed?.stageUnlockedBatch || {},
+    keyStats: activeBucket.keyStats,
+    wordStats: activeBucket.wordStats,
+    weakWords: activeBucket.weakWords,
+    stageProgress: activeBucket.stageProgress,
+    stageUnlockedBatch: activeBucket.stageUnlockedBatch,
+    langBuckets,
     history: Array.isArray(parsed?.history) ? parsed.history.slice(-40) : [],
   };
+}
+
+/**
+ * Switch the active practice language while cleanly preserving each language's own SRS & key progress.
+ */
+export function switchPracticeLanguage(state, newLang) {
+  if (!SUPPORTED_PRACTICE_LANGS.includes(newLang)) return state;
+  const oldLang = state.settings.practiceLang || 'de';
+  if (!state.langBuckets) state.langBuckets = {};
+
+  // Persist current language bucket
+  state.langBuckets[oldLang] = {
+    keyStats: state.keyStats || {},
+    wordStats: state.wordStats || {},
+    weakWords: state.weakWords || {},
+    stageProgress: state.stageProgress || {},
+    stageUnlockedBatch: state.stageUnlockedBatch || {},
+    lastStageId: state.settings.lastStageId || null,
+  };
+
+  // Load target language bucket
+  const target = { ...createEmptyLangBucket(), ...(state.langBuckets[newLang] || {}) };
+  state.langBuckets[newLang] = target;
+
+  state.settings.practiceLang = newLang;
+  state.settings.lastStageId = target.lastStageId || null;
+  state.keyStats = target.keyStats;
+  state.wordStats = target.wordStats;
+  state.weakWords = target.weakWords;
+  state.stageProgress = target.stageProgress;
+  state.stageUnlockedBatch = target.stageUnlockedBatch;
+
+  saveState(state);
+  return state;
 }
 
 export function loadState() {
@@ -194,6 +276,17 @@ export async function syncStateOnStartup(localState) {
 }
 
 export function saveState(state, { skipSync = false } = {}) {
+  // Keep active language bucket mirrored before persisting
+  const activeLang = state.settings?.practiceLang || 'de';
+  if (!state.langBuckets) state.langBuckets = {};
+  state.langBuckets[activeLang] = {
+    keyStats: state.keyStats || {},
+    wordStats: state.wordStats || {},
+    weakWords: state.weakWords || {},
+    stageProgress: state.stageProgress || {},
+    stageUnlockedBatch: state.stageUnlockedBatch || {},
+    lastStageId: state.settings?.lastStageId || null,
+  };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {

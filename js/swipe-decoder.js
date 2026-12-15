@@ -7,8 +7,8 @@
  * umlauts (ä/ö/ü/ß) from their base keys (a/o/u/s).
  */
 
-import { KEY_MAP, normalizeForSwipe } from './layout.js?v=15';
-import { GERMAN_DICTIONARY } from './corpus.js?v=15';
+import { KEY_MAP, normalizeForSwipe } from './layout.js?v=16';
+import { GERMAN_DICTIONARY, getDictionaryForLang } from './corpus.js?v=16';
 
 const RESAMPLE_POINTS = 36;
 
@@ -103,19 +103,28 @@ export function buildWordTemplate(word, rank = 500) {
 }
 
 export class KasrozSwipeDecoder {
-  constructor(extraWords = []) {
+  constructor(extraWords = [], langCode = 'de') {
+    this.langCode = langCode;
     this.templates = [];
     this.byLower = new Map();
-    this._initDictionary(extraWords);
+    this._initDictionary(extraWords, langCode);
   }
 
-  _initDictionary(extraWords) {
-    for (const entry of GERMAN_DICTIONARY) {
+  _initDictionary(extraWords, langCode = 'de') {
+    const dict = getDictionaryForLang(langCode) || GERMAN_DICTIONARY;
+    for (const entry of dict) {
       this.addWord(entry.word, entry.rank);
     }
     for (const w of extraWords) {
       this.addWord(w, 200);
     }
+  }
+
+  setLanguage(langCode = 'de', extraWords = []) {
+    this.langCode = langCode;
+    this.templates = [];
+    this.byLower = new Map();
+    this._initDictionary(extraWords, langCode);
   }
 
   addWord(rawWord, rank = 250) {

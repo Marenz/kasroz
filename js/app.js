@@ -9,19 +9,22 @@ import {
   GRID_ROWS,
   KASROZ_KEYS,
   KEY_MAP,
-  UMLAUT_TO_BASE,
+  foldDiacritic,
+  isDiacriticChar,
+  getLangSpecialKeys,
   charToKeyId,
   normalizeForSwipe,
   getWordKeySequence,
   gridCoordsToKeyId,
-} from './layout.js?v=15';
-import { CURRICULUM, generateLessonItems } from './corpus.js?v=15';
-import { KasrozSwipeDecoder } from './swipe-decoder.js?v=15';
+} from './layout.js?v=16';
+import { getCurriculumForLang, generateLessonItems } from './corpus.js?v=16';
+import { KasrozSwipeDecoder } from './swipe-decoder.js?v=16';
 import {
   hydrateState,
   loadState,
   saveState,
   resetProgress,
+  switchPracticeLanguage,
   recordKeyAttempt,
   recordWordOutcome,
   getKeyMastery,
@@ -30,7 +33,7 @@ import {
   flushSyncBeacon,
   logAttemptTelemetry,
   getSyncStatus,
-} from './storage.js?v=15';
+} from './storage.js?v=16';
 import {
   computeWpm,
   canonicalWordKey,
@@ -45,8 +48,8 @@ import {
   pickNextFlowWord,
   getRecentTimingAverages,
   refreshAllWordStats,
-} from './srs.js?v=15';
-import { sound, triggerHaptic } from './audio.js?v=15';
+} from './srs.js?v=16';
+import { sound, triggerHaptic } from './audio.js?v=16';
 
 /* ---------- i18n Strings ---------- */
 const I18N = {
@@ -67,9 +70,17 @@ const I18N = {
     swipeOrTapHint: 'Wische über die Tasten oder tippe Buchstabe für Buchstabe',
     swipeOnlyHint: 'Gleite mit Finger oder Maus über die Buchstaben des Wortes',
     tapOnlyHint: 'Tippe die Tasten — lang drücken auf a, o, u, s für ä, ö, ü, ß',
-    curriculumTitle: 'Deutscher KASROZ-Lehrplan',
-    curriculumSub: 'Starte mit den häufigsten deutschen Wörtern und steigere dich Schritt für Schritt.',
-    customTextLabel: 'Eigener Übungstext (Deutsch):',
+    curriculumTitle: 'KASROZ-Lehrplan',
+    curriculumSub: 'Starte mit den häufigsten Wörtern und steigere dich Schritt für Schritt.',
+    customTextLabel: 'Eigener Übungstext:',
+    aboutLicenseText: 'Inoffizieller Begleit-Trainer für das KASROZ-Layout von FUTO (Apache-2.0 Lizenz, futo-org/futo-keyboard-layouts). 100% offline, keine Werbung, kein Tracking.',
+    privacyLink: 'Datenschutz / Privacy Policy',
+    welcomeTitle: 'Willkommen beim KASROZ Trainer',
+    welcomeSub: 'Meistere FUTOs Wisch- & Tipp-Layout in 6 Sprachen mit echtem Muskelgedächtnis.',
+    welcomeStep1: '10× mit Pfad-Hilfe pro Wort, bis das Muster sitzt.',
+    welcomeStep2: '5× schnell & ohne Hilfe, um das nächste häufige Wort freizuschalten.',
+    welcomeStep3: 'Smart SRS wiederholt Problemwörter automatisch — fließend ohne Stopp.',
+    welcomeStart: 'Los geht’s →',
     startCustomBtn: 'Mit diesem Text starten',
     analyticsTitle: 'Wort-Statistik, Smart SRS & Heatmap',
     analyticsSub: 'Reaktionszeit, Eingabezeit (Reaktion → Ende), WPM pro Wort & Spaced Repetition.',
@@ -213,9 +224,17 @@ const I18N = {
     swipeOrTapHint: 'Glide across keys to swipe a word, or tap letter by letter',
     swipeOnlyHint: 'Glide continuously across the letters of the target word',
     tapOnlyHint: 'Tap keys — long-press a, o, u, s for ä, ö, ü, ß',
-    curriculumTitle: 'German KASROZ Curriculum',
-    curriculumSub: 'Start with the most frequent German words and progress to real sentences.',
-    customTextLabel: 'Custom German Practice Text:',
+    curriculumTitle: 'KASROZ Curriculum',
+    curriculumSub: 'Start with the most frequent words and progress to real sentences.',
+    customTextLabel: 'Custom Practice Text:',
+    aboutLicenseText: 'Unofficial companion trainer for FUTO’s KASROZ layout (Apache-2.0 License, futo-org/futo-keyboard-layouts). 100% offline, no ads, no tracking.',
+    privacyLink: 'Privacy Policy',
+    welcomeTitle: 'Welcome to KASROZ Trainer',
+    welcomeSub: 'Build real swipe & tap muscle memory for FUTO’s KASROZ layout in 6 languages.',
+    welcomeStep1: '10× guided reps with path hints per word until the motion clicks.',
+    welcomeStep2: '5× fast reps without help to graduate the word & unlock the next one.',
+    welcomeStep3: 'Smart SRS automatically drills your slowest & trickiest words in endless flow.',
+    welcomeStart: 'Start Training →',
     startCustomBtn: 'Practice This Text',
     analyticsTitle: 'Word Stats, Smart SRS & Heatmap',
     analyticsSub: 'Reaction time, execution time (reaction → end), per-word WPM & Spaced Repetition.',
@@ -346,9 +365,13 @@ const I18N = {
 
 /* ---------- App State ---------- */
 let state = loadState();
-const decoder = new KasrozSwipeDecoder();
+const decoder = new KasrozSwipeDecoder([], state.settings.practiceLang || 'de');
 
-let currentStage = CURRICULUM[0];
+function getActiveCurriculum() {
+  return getCurriculumForLang(state.settings.practiceLang || 'de');
+}
+
+let currentStage = getActiveCurriculum()[0];
 let focusProblemsOnlyMode = false;
 let activePoolInfo = { activeWords: [], masteredCount: 0, totalStageWords: 0, allStageMastered: false, masteredWords: [] };
 let lessonQueue = []; // Endless rolling queue: Array<{ word, isRequeue, isSrsReview }>
@@ -404,6 +427,7 @@ let animFrameId = null;
 
 // DOM refs
 const el = {
+  practiceLangSelect: document.getElementById('practiceLangSelect'),
   stageSelectorBtn: document.getElementById('stageSelectorBtn'),
   stageBadge: document.getElementById('stageBadge'),
   stageTitleLabel: document.getElementById('stageTitleLabel'),
@@ -495,6 +519,11 @@ const el = {
   settingSound: document.getElementById('settingSound'),
   settingTheme: document.getElementById('settingTheme'),
 
+  // Welcome Modal
+  welcomeModal: document.getElementById('welcomeModal'),
+  welcomeLangGrid: document.getElementById('welcomeLangGrid'),
+  welcomeStartBtn: document.getElementById('welcomeStartBtn'),
+
   // Summary Modal
   summaryModal: document.getElementById('summaryModal'),
   summaryStars: document.getElementById('summaryStars'),
@@ -577,6 +606,7 @@ function updateKeyboardVisuals() {
   const nextChar = targetWord[typedBuffer.length] || '';
   const nextKeyId = charToKeyId(nextChar);
   const needsShift = Boolean(nextChar && nextChar !== nextChar.toLowerCase() && nextChar === nextChar.toUpperCase());
+  const special = getLangSpecialKeys(state.settings.practiceLang || 'de');
 
   const guideActive = shouldShowGuide();
   if (guideActive && targetWord) {
@@ -587,12 +617,26 @@ function updateKeyboardVisuals() {
     const node = keyElements.get(key.id);
     if (!node) continue;
 
+    if (key.id === 'symbols') {
+      const mainSpan = node.querySelector('.key-main');
+      mainSpan.textContent = special.symLabel;
+    }
+
     if (key.type === 'letter') {
       const mainSpan = node.querySelector('.key-main');
       mainSpan.textContent = shiftActive ? key.label.toUpperCase() : key.label;
-      if (key.hint) {
-        const hintSpan = node.querySelector('.key-hint');
-        hintSpan.textContent = shiftActive && key.hint !== 'ß' ? key.hint.toUpperCase() : key.hint;
+      const langMore = special.moreKeys[key.id];
+      let hintSpan = node.querySelector('.key-hint');
+      if (langMore && langMore.length > 0) {
+        if (!hintSpan) {
+          hintSpan = document.createElement('span');
+          hintSpan.className = 'key-hint';
+          node.appendChild(hintSpan);
+        }
+        const h = langMore[0];
+        hintSpan.textContent = shiftActive && h !== 'ß' ? h.toUpperCase() : h;
+      } else if (hintSpan) {
+        hintSpan.textContent = '';
       }
     }
 
@@ -1010,11 +1054,12 @@ function onPointerDown(e) {
   swipePointsNorm.push({ x: coords.nx, y: coords.ny });
   swipePointsPx.push({ x: coords.px, y: coords.py });
 
-  if (keyMeta?.moreKeys?.length && state.settings.inputMode !== 'swipe') {
+  const langMore = getLangSpecialKeys(state.settings.practiceLang || 'de').moreKeys[keyId];
+  if (langMore?.length && state.settings.inputMode !== 'swipe') {
     clearLongPressTimer();
     longPressTimer = setTimeout(() => {
       if (pointerActive && !isSwiping && pointerDownKeyId === keyId) {
-        longPressChar = keyMeta.moreKeys[0];
+        longPressChar = langMore[0];
         showLongPressPopup(keyId, longPressChar);
       }
     }, LONG_PRESS_MS);
@@ -1142,7 +1187,8 @@ function handleCharacterInput(ch, sourceKeyId = null) {
     acceptedChar = expected;
   } else if (
     state.settings.umlautTapMode === 'forgiving' &&
-    UMLAUT_TO_BASE[expected.toLowerCase()] === ch.toLowerCase() &&
+    isDiacriticChar(expected) &&
+    foldDiacritic(expected) === ch.toLowerCase() &&
     ((expected === expected.toUpperCase()) === (ch === ch.toUpperCase()) || expected === 'ß')
   ) {
     acceptedChar = expected;
@@ -1466,8 +1512,9 @@ function completeCurrentWord(viaSwipe) {
 
 function showUnlockToast(message, offerNextStage = false) {
   if (unlockToastTimer) clearTimeout(unlockToastTimer);
-  const idx = CURRICULUM.findIndex((s) => s.id === currentStage.id);
-  const hasNext = offerNextStage && idx >= 0 && idx + 1 < CURRICULUM.length;
+  const curriculum = getActiveCurriculum();
+  const idx = curriculum.findIndex((s) => s.id === currentStage.id);
+  const hasNext = offerNextStage && idx >= 0 && idx + 1 < curriculum.length;
 
   el.unlockToast.innerHTML = `
     <span>${escapeHtml(message)}</span>
@@ -1478,7 +1525,7 @@ function showUnlockToast(message, offerNextStage = false) {
   if (hasNext) {
     document.getElementById('toastNextStageBtn')?.addEventListener('click', () => {
       el.unlockToast.classList.add('hidden');
-      startStage(CURRICULUM[idx + 1]);
+      startStage(curriculum[idx + 1], { persistSelection: true });
     });
   }
 
@@ -1608,7 +1655,8 @@ function finishSession() {
     el.summaryWeakWrap.classList.add('hidden');
   }
 
-  const idx = CURRICULUM.findIndex((s) => s.id === currentStage.id);
+  const curriculum = getActiveCurriculum();
+  const idx = curriculum.findIndex((s) => s.id === currentStage.id);
   const totalBatches = getTotalBatchesForStage(currentStage);
   const isGatedStage = currentStage.mode === 'words' && currentSetWords.length > 0;
   const setEval = isGatedStage ? evaluateSetMastery(state.wordStats, currentSetWords) : null;
@@ -1667,7 +1715,7 @@ function finishSession() {
   const hasNextSet = currentStage.mode === 'words' && totalBatches > 1 && stageBatchIndex + 1 < totalBatches;
 
   el.summaryNextSetBtn.classList.toggle('hidden', !canAdvance || !hasNextSet);
-  el.summaryNextBtn.classList.toggle('hidden', !canAdvance || hasNextSet || idx < 0 || idx >= CURRICULUM.length - 1);
+  el.summaryNextBtn.classList.toggle('hidden', !canAdvance || hasNextSet || idx < 0 || idx >= curriculum.length - 1);
 
   if (setEval && !setEval.allMastered) {
     el.summaryRepeatBtn.textContent = t('continueUnmastered');
@@ -1847,8 +1895,8 @@ function renderPrompt() {
   if (nextChar && /^[!?.,]$/.test(nextChar) && typedBuffer.length > 0) {
     hintHtml = t('punctHint')(nextChar);
   } else if (guideOnNow) {
-    if (nextChar && UMLAUT_TO_BASE[nextChar.toLowerCase()]) {
-      const base = UMLAUT_TO_BASE[nextChar.toLowerCase()];
+    if (nextChar && isDiacriticChar(nextChar)) {
+      const base = foldDiacritic(nextChar);
       hintHtml = t('umlautHint')(nextChar, base);
     } else if (nextChar && nextChar !== nextChar.toLowerCase() && nextChar === nextChar.toUpperCase() && state.settings.inputMode === 'tap') {
       hintHtml = t('shiftHint');
@@ -1867,9 +1915,10 @@ function renderPrompt() {
 
 function renderSuggestionBarDefault() {
   if (umlautBarOpen) {
-    const chars = shiftActive ? ['Ä', 'Ö', 'Ü', 'ß'] : ['ä', 'ö', 'ü', 'ß'];
+    const special = getLangSpecialKeys(state.settings.practiceLang || 'de');
+    const chars = special.quickBar.map((c) => (shiftActive && c !== 'ß' ? c.toUpperCase() : c));
     el.suggestionContent.innerHTML = chars
-      .map((c) => `<button type="button" class="cand-chip umlaut-btn" data-umlaut="${c}">${c}</button>`)
+      .map((c) => `<button type="button" class="cand-chip umlaut-btn" data-umlaut="${escapeHtml(c)}">${escapeHtml(c)}</button>`)
       .join('');
     el.suggestionContent.querySelectorAll('.umlaut-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1976,7 +2025,7 @@ function getAllMasteredWordsAcrossStages() {
 }
 
 function findNextUnmasteredWordStage(afterStageId = null) {
-  const wordStages = CURRICULUM.filter((s) => s.mode === 'words');
+  const wordStages = getActiveCurriculum().filter((s) => s.mode === 'words');
   let startIdx = 0;
   if (afterStageId) {
     const idx = wordStages.findIndex((s) => s.id === afterStageId);
@@ -1990,10 +2039,11 @@ function findNextUnmasteredWordStage(afterStageId = null) {
 }
 
 function resolveInitialStage() {
+  const curriculum = getActiveCurriculum();
   const saved = state.settings.lastStageId
-    ? CURRICULUM.find((s) => s.id === state.settings.lastStageId)
+    ? curriculum.find((s) => s.id === state.settings.lastStageId)
     : null;
-  const candidate = saved || CURRICULUM[0];
+  const candidate = saved || curriculum[0];
   if (candidate.mode === 'words') {
     const info = getActiveWorkingPool(state.wordStats, candidate.words, state.settings.wordCount);
     if (info.allStageMastered) {
@@ -2130,7 +2180,7 @@ function renderStageModal() {
   const isEn = state.settings.uiLang === 'en';
   el.stageList.innerHTML = '';
 
-  for (const stage of CURRICULUM) {
+  for (const stage of getActiveCurriculum()) {
     const prog = state.stageProgress[stage.id];
     const poolInfo = stage.mode === 'words'
       ? getActiveWorkingPool(state.wordStats, stage.words, state.settings.wordCount)
@@ -2362,9 +2412,10 @@ function renderHistoryTab() {
   }
 
   const isEn = state.settings.uiLang === 'en';
+  const curriculum = getActiveCurriculum();
   el.historyBody.innerHTML = hist
     .map((h) => {
-      const stage = CURRICULUM.find((s) => s.id === h.stageId);
+      const stage = curriculum.find((s) => s.id === h.stageId);
       const stageName = stage ? (isEn ? stage.titleEn : stage.titleDe).replace(/^Stufe \d+ · |^Stage \d+ · /, '') : h.stageId;
       return `
         <tr>
@@ -2385,6 +2436,9 @@ function applySettingsToUI() {
   document.documentElement.dataset.theme = s.theme;
   document.documentElement.lang = s.uiLang;
   el.langBtn.textContent = s.uiLang.toUpperCase();
+  if (el.practiceLangSelect) {
+    el.practiceLangSelect.value = s.practiceLang || 'de';
+  }
 
   sound.setEnabled(s.soundEnabled);
 
@@ -2458,13 +2512,24 @@ function bindEvents() {
     flushSyncBeacon(state);
   });
 
+  el.practiceLangSelect.addEventListener('change', (e) => {
+    const newLang = e.target.value;
+    switchPracticeLanguage(state, newLang);
+    decoder.setLanguage(newLang);
+    refreshAllWordStats(state.wordStats);
+    umlautBarOpen = false;
+    const resolved = resolveInitialStage();
+    applySettingsToUI();
+    startStage(resolved.stage);
+  });
+
   el.stageSelectorBtn.addEventListener('click', () => {
     renderStageModal();
     openModal('stageModal');
   });
 
   el.srsQuickBtn.addEventListener('click', () => {
-    const adaptive = CURRICULUM.find((s) => s.id === 'adaptive');
+    const adaptive = getActiveCurriculum().find((s) => s.id === 'adaptive');
     startStage(adaptive);
   });
 
@@ -2555,19 +2620,19 @@ function bindEvents() {
   el.startCustomBtn.addEventListener('click', () => {
     state.settings.customText = el.customTextInput.value.trim() || state.settings.customText;
     saveState(state);
-    const customStage = CURRICULUM.find((s) => s.id === 'custom');
-    startStage(customStage);
+    const customStage = getActiveCurriculum().find((s) => s.id === 'custom');
+    startStage(customStage, { persistSelection: true });
     closeModal('stageModal');
   });
 
   el.drillProblemsOnlyBtn.addEventListener('click', () => {
-    const adaptive = CURRICULUM.find((s) => s.id === 'adaptive');
+    const adaptive = getActiveCurriculum().find((s) => s.id === 'adaptive');
     startStage(adaptive, { focusProblemsOnly: true });
     closeModal('heatmapModal');
   });
 
   el.drillWeakBtn.addEventListener('click', () => {
-    const adaptive = CURRICULUM.find((s) => s.id === 'adaptive');
+    const adaptive = getActiveCurriculum().find((s) => s.id === 'adaptive');
     startStage(adaptive);
     closeModal('heatmapModal');
   });
@@ -2582,6 +2647,7 @@ function bindEvents() {
         wordStats: state.wordStats,
         keyStats: state.keyStats,
         stageProgress: state.stageProgress,
+        langBuckets: state.langBuckets,
         history: state.history,
       },
       null,
@@ -2644,6 +2710,7 @@ function bindEvents() {
         return false;
       }
       state = hydrateState(src);
+      decoder.setLanguage(state.settings.practiceLang || 'de');
       refreshAllWordStats(state.wordStats);
       saveState(state);
       applySettingsToUI();
@@ -2778,16 +2845,40 @@ function bindEvents() {
   });
   el.summaryDrillProblemsBtn.addEventListener('click', () => {
     closeModal('summaryModal');
-    const adaptive = CURRICULUM.find((s) => s.id === 'adaptive');
+    const adaptive = getActiveCurriculum().find((s) => s.id === 'adaptive');
     startStage(adaptive, { focusProblemsOnly: true });
   });
   el.summaryNextBtn.addEventListener('click', () => {
     closeModal('summaryModal');
-    const idx = CURRICULUM.findIndex((s) => s.id === currentStage.id);
-    if (idx >= 0 && idx + 1 < CURRICULUM.length) {
-      startStage(CURRICULUM[idx + 1]);
+    const curriculum = getActiveCurriculum();
+    const idx = curriculum.findIndex((s) => s.id === currentStage.id);
+    if (idx >= 0 && idx + 1 < curriculum.length) {
+      startStage(curriculum[idx + 1], { persistSelection: true });
     }
   });
+
+  // First-launch onboarding language selection
+  if (el.welcomeLangGrid) {
+    el.welcomeLangGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.welcome-lang-btn');
+      if (!btn) return;
+      const plang = btn.dataset.plang;
+      el.welcomeLangGrid.querySelectorAll('.welcome-lang-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      switchPracticeLanguage(state, plang);
+      if (plang === 'de') state.settings.uiLang = 'de';
+      else if (plang === 'en') state.settings.uiLang = 'en';
+      decoder.setLanguage(plang);
+      applySettingsToUI();
+      startStage(resolveInitialStage().stage);
+    });
+  }
+  if (el.welcomeStartBtn) {
+    el.welcomeStartBtn.addEventListener('click', () => {
+      state.settings.onboardingDismissed = true;
+      saveState(state);
+      closeModal('welcomeModal');
+    });
+  }
 }
 
 /* ---------- Boot ---------- */
@@ -2805,10 +2896,30 @@ applySettingsToUI();
   }
 }
 
+// Show compact onboarding only to brand-new learners (never interrupts returning users!)
+if ((state.totals?.wordsCompleted || 0) === 0 && !state.settings.onboardingDismissed && el.welcomeModal) {
+  const activePlang = state.settings.practiceLang || 'en';
+  el.welcomeLangGrid?.querySelectorAll('.welcome-lang-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.plang === activePlang);
+  });
+  openModal('welcomeModal');
+}
+
+// Register offline Service Worker for web/PWA (skipped inside Capacitor native WebView)
+if (
+  typeof navigator !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  !window.Capacitor &&
+  (location.protocol === 'https:' || location.hostname === 'localhost')
+) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
 // Bidirectional startup sync: uploads existing phone localStorage to fortuna OR hydrates from server
 syncStateOnStartup(state).then(({ state: synced, changed }) => {
   if (changed) {
     state = synced;
+    decoder.setLanguage(state.settings.practiceLang || 'de');
     refreshAllWordStats(state.wordStats);
     applySettingsToUI();
     const resolved = resolveInitialStage();

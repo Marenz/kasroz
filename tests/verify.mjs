@@ -6,6 +6,9 @@ import {
   KEY_MAP,
   LETTER_KEYS,
   normalizeForSwipe,
+  foldDiacritic,
+  isDiacriticChar,
+  getLangSpecialKeys,
   getWordKeySequence,
   gridCoordsToKeyId,
 } from '../js/layout.js';
@@ -13,9 +16,13 @@ import {
   TOP_WORDS_1_25,
   CURRICULUM,
   GERMAN_DICTIONARY,
+  SUPPORTED_LANGUAGES,
+  getCurriculumForLang,
+  getDictionaryForLang,
   generateLessonItems,
 } from '../js/corpus.js';
 import { KasrozSwipeDecoder, buildWordTemplate } from '../js/swipe-decoder.js';
+import { hydrateState, switchPracticeLanguage } from '../js/storage.js';
 import {
   computeWpm,
   recordWordTimingAndSRS,
@@ -444,6 +451,102 @@ console.log('Running KASROZ Deutsch Trainer verification suite...\n');
   assert.equal(srsPick.isSrsReview, true);
 
   console.log('✓ 6. Endless flow (10 guided + 8 fast unassisted -> rolling pool + SRS review) verified');
+}
+
+// 7. Verify 6-language support (DE, EN, ES, FR, IT, PT): diacritics, curricula, swipe decoder & isolated buckets
+{
+  const expectedLangs = ['de', 'en', 'es', 'fr', 'it', 'pt'];
+  assert.deepEqual(SUPPORTED_LANGUAGES.map((l) => l.code), expectedLangs);
+
+  // Universal diacritic folding across all 6 languages
+  assert.equal(foldDiacritic('ä'), 'a');
+  assert.equal(foldDiacritic('ß'), 's');
+  assert.equal(foldDiacritic('ñ'), 'n');
+  assert.equal(foldDiacritic('ç'), 'c');
+  assert.equal(foldDiacritic('é'), 'e');
+  assert.equal(foldDiacritic('ã'), 'a');
+  assert.equal(foldDiacritic('ì'), 'i');
+  assert.equal(isDiacriticChar('ñ'), true);
+  assert.equal(isDiacriticChar('ç'), true);
+  assert.equal(isDiacriticChar('a'), false);
+  assert.equal(normalizeForSwipe('español'), 'espanol');
+  assert.equal(normalizeForSwipe('français'), 'francais');
+  assert.equal(normalizeForSwipe('perché'), 'perche');
+  assert.equal(normalizeForSwipe('não'), 'nao');
+  assert.ok(getLangSpecialKeys('es').quickBar.includes('ñ'));
+  assert.ok(getLangSpecialKeys('fr').quickBar.includes('ç'));
+  assert.ok(getLangSpecialKeys('pt').quickBar.includes('ã'));
+
+  // Verify every language has full curriculum, non-empty frequency dictionary, and swipe-decodes cleanly
+  const multiDecoder = new KasrozSwipeDecoder();
+  const sampleWordsByLang = {
+    de: ['der', 'über', 'können', 'groß'],
+    en: ['the', 'and', 'people', 'through'],
+    es: ['que', 'español', 'también', 'tiempo'],
+    fr: ['les', 'français', 'toujours', 'être'],
+    it: ['che', 'perché', 'sempre', 'tempo'],
+    pt: ['que', 'não', 'também', 'você'],
+  };
+
+  for (const lang of expectedLangs) {
+    const cur = getCurriculumForLang(lang);
+    const dict = getDictionaryForLang(lang);
+    assert.ok(cur.length >= 7, `${lang}: expected >= 7 curriculum stages, got ${cur.length}`);
+    assert.ok(dict.length >= 120, `${lang}: expected >= 120 dictionary words, got ${dict.length}`);
+    assert.ok(cur[0].id === 'top25' || cur[0].id === `${lang}_top25`, `${lang}: first stage must be top25, got ${cur[0].id}`);
+    assert.ok(cur.some((s) => s.id === 'adaptive'), `${lang}: must include adaptive SRS stage`);
+    assert.ok(cur.some((s) => s.id === 'custom'), `${lang}: must include custom text stage`);
+    assert.equal(cur[0].words.length, 25, `${lang}: top25 must have 25 words`);
+
+    multiDecoder.setLanguage(lang);
+    for (const word of sampleWordsByLang[lang]) {
+      const seq = getWordKeySequence(word);
+      const pts = [];
+      for (let i = 0; i < seq.length; i++) {
+        if (i > 0 && seq[i].keyId === seq[i - 1].keyId) continue;
+        const curr = { x: seq[i].cx, y: seq[i].cy };
+        if (pts.length === 0) {
+          pts.push(curr);
+        } else {
+          const prev = pts[pts.length - 1];
+          for (let s = 1; s <= 5; s++) {
+            const t = s / 5;
+            pts.push({ x: prev.x + (curr.x - prev.x) * t, y: prev.y + (curr.y - prev.y) * t });
+          }
+        }
+      }
+      const cands = multiDecoder.decode(pts, { limit: 4, hintWord: word });
+      assert.ok(
+        cands.some((c) => c.word === word || c.base === normalizeForSwipe(word)),
+        `${lang}: swipe decoder failed for "${word}", got ${cands.map((c) => c.word).join(', ')}`
+      );
+    }
+  }
+
+  // Verify legacy German stats migration + per-language isolated progress buckets
+  const legacyExport = {
+    totals: { wordsCompleted: 1431, charsTyped: 4343, swipesCompleted: 1430, tapsCompleted: 4, sessionsCompleted: 53, streakDays: 1, lastPracticeDate: '2026-12-14' },
+    settings: { uiLang: 'de', wordCount: 5 },
+    wordStats: { der: { word: 'der', attempts: 101, masteryState: 'mastered', guidedReps: 10, unassistedFastReps: 9 } },
+    keyStats: { d: { attempts: 200, correct: 195, avgMs: 220 } },
+    weakWords: { von: 3 },
+  };
+  const hydrated = hydrateState(legacyExport);
+  assert.equal(hydrated.settings.practiceLang, 'de', 'Existing German user must stay on DE');
+  assert.equal(hydrated.wordStats.der.attempts, 101, 'Legacy German stats must remain intact');
+
+  // Switch to English -> clean slate without wiping German stats!
+  switchPracticeLanguage(hydrated, 'en');
+  assert.equal(hydrated.settings.practiceLang, 'en');
+  assert.equal(hydrated.wordStats.der, undefined, 'English bucket must not leak German wordStats');
+  hydrated.wordStats.the = { word: 'the', attempts: 12, masteryState: 'learning', guidedReps: 10, unassistedFastReps: 2 };
+
+  // Switch back to German -> German progress restored!
+  switchPracticeLanguage(hydrated, 'de');
+  assert.equal(hydrated.wordStats.der.attempts, 101, 'Switching back to DE must restore German progress');
+  assert.equal(hydrated.wordStats.the, undefined, 'German bucket must stay isolated from EN');
+
+  console.log('✓ 7. 6-language support (DE/EN/ES/FR/IT/PT), diacritics, swipe decoding & isolated buckets verified');
 }
 
 console.log('\nAll checks passed! ✓');

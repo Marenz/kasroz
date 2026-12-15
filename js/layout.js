@@ -1,5 +1,5 @@
 /**
- * Official FUTO KASROZ 8x5 orthogonal grid layout
+ * Official FUTO KASROZ 8x5 orthogonal grid layout (Apache-2.0, FUTO)
  * Source: futo-org/futo-keyboard-layouts/Default/kasroz.yaml
  *
  * Letter grid (4-6-6-6-4):
@@ -7,7 +7,7 @@
  *   Row 1: [Shift*]  k   a   s   r   o   z  [Del*]
  *   Row 2: [Space*]  h   e   t   i   u   f  [Space*]
  *   Row 3: [Space*]  y   c   l   p   b   q  [Space*]
- *   Row 4:  ?123     ,   w   v   x   j   .   Enter
+ *   Row 4:  sym      ,   w   v   x   j   .   Enter
  *
  * (* indicates rowSpan: 2)
  */
@@ -16,8 +16,48 @@ export const GRID_COLS = 8;
 export const GRID_ROWS = 5;
 
 /**
+ * Per-language secondary key (long-press) hints and quick-bar special characters.
+ */
+export const LANG_SPECIAL_KEYS = {
+  de: {
+    symLabel: 'äöü',
+    quickBar: ['ä', 'ö', 'ü', 'ß'],
+    moreKeys: { a: ['ä'], o: ['ö'], u: ['ü'], s: ['ß'] },
+  },
+  en: {
+    symLabel: "'-",
+    quickBar: ["'", '-', '?', '!'],
+    moreKeys: {},
+  },
+  es: {
+    symLabel: 'ñáé',
+    quickBar: ['ñ', 'á', 'é', 'í', 'ó', 'ú', 'ü'],
+    moreKeys: { n: ['ñ'], a: ['á'], e: ['é'], i: ['í'], o: ['ó'], u: ['ú', 'ü'] },
+  },
+  fr: {
+    symLabel: 'éèç',
+    quickBar: ['é', 'è', 'ê', 'à', 'ç', 'ô', 'ù', 'û'],
+    moreKeys: { e: ['é', 'è', 'ê'], a: ['à', 'â'], c: ['ç'], o: ['ô'], u: ['ù', 'û'] },
+  },
+  it: {
+    symLabel: 'àèì',
+    quickBar: ['à', 'è', 'é', 'ì', 'ò', 'ù'],
+    moreKeys: { a: ['à'], e: ['è', 'é'], i: ['ì'], o: ['ò'], u: ['ù'] },
+  },
+  pt: {
+    symLabel: 'ãõç',
+    quickBar: ['ã', 'õ', 'ç', 'á', 'é', 'í', 'ó', 'ú', 'â', 'ê'],
+    moreKeys: { a: ['ã', 'á', 'â', 'à'], o: ['õ', 'ó', 'ô'], c: ['ç'], e: ['é', 'ê'], i: ['í'], u: ['ú'] },
+  },
+};
+
+export function getLangSpecialKeys(langCode = 'de') {
+  return LANG_SPECIAL_KEYS[langCode] || LANG_SPECIAL_KEYS.en;
+}
+
+/**
  * Each key entry describes its exact placement on the 8x5 CSS Grid,
- * its type, label, and German long-press variants ("moreKeys").
+ * its type, label, and default German long-press variants ("moreKeys").
  */
 export const KASROZ_KEYS = [
   // Row 0
@@ -68,55 +108,67 @@ export const KASROZ_KEYS = [
 ];
 
 /**
- * Umlaut / German diacritic mappings to their base KASROZ keys.
- * When swiping in German on FUTO KASROZ, users glide over the base letter.
- * When tapping, users long-press the base key (or toggle the äöü quick-bar).
+ * Legacy German diacritic lookup (still exported for backward compatibility).
  */
 export const UMLAUT_TO_BASE = {
-  'ä': 'a',
-  'ö': 'o',
-  'ü': 'u',
-  'ß': 's',
-  'Ä': 'a',
-  'Ö': 'o',
-  'Ü': 'u',
+  'ä': 'a', 'ö': 'o', 'ü': 'u', 'ß': 's',
+  'Ä': 'a', 'Ö': 'o', 'Ü': 'u',
 };
 
 export const BASE_TO_UMLAUT = {
-  'a': 'ä',
-  'o': 'ö',
-  'u': 'ü',
-  's': 'ß',
+  'a': 'ä', 'o': 'ö', 'u': 'ü', 's': 'ß',
 };
 
 /**
- * Map a German character to its KASROZ key ID.
+ * Fold any Latin diacritic (ä/ö/ü/ß, á/é/í/ó/ú/ñ, è/ê/à/ç/ô/ù, ã/õ/â) to its base a-z KASROZ key.
+ */
+export function foldDiacritic(ch) {
+  if (!ch) return '';
+  const lower = ch.toLowerCase();
+  if (lower === 'ß') return 's';
+  if (lower === 'œ') return 'o';
+  if (lower === 'æ') return 'a';
+  const folded = lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return folded;
+}
+
+export function isDiacriticChar(ch) {
+  if (!ch) return false;
+  const lower = ch.toLowerCase();
+  const folded = foldDiacritic(lower);
+  return folded.length === 1 && folded !== lower && KEY_MAP.has(folded);
+}
+
+/**
+ * Map any character (including accented European characters) to its KASROZ key ID.
  */
 export function charToKeyId(ch) {
   if (!ch) return null;
   if (ch === ' ') return 'space-r';
   const lower = ch.toLowerCase();
-  if (UMLAUT_TO_BASE[lower]) return UMLAUT_TO_BASE[lower];
   if (KEY_MAP.has(lower)) return lower;
+  const folded = foldDiacritic(lower);
+  if (KEY_MAP.has(folded)) return folded;
   return null;
 }
 
 /**
- * Normalize a German word for swipe path matching:
- * lowers case and folds ä->a, ö->o, ü->u, ß->s, stripping non-letter punctuation.
+ * Normalize any Latin-script word for swipe path matching:
+ * lowers case and folds all diacritics (ä->a, é->e, ñ->n, ç->c, ã->a, ß->s),
+ * stripping punctuation/apostrophes.
  */
 export function normalizeForSwipe(word) {
-  return word
+  return String(word || '')
     .toLowerCase()
     .split('')
-    .map((ch) => UMLAUT_TO_BASE[ch] || ch)
+    .map((ch) => foldDiacritic(ch))
     .filter((ch) => KEY_MAP.has(ch) && KEY_MAP.get(ch).type === 'letter')
     .join('');
 }
 
 /**
  * Fast lookup from key id to key metadata, including normalized grid center coordinates
- * in [0..GRID_COLS] x [0..GRID_ROWS].
+ * in [0..GRID_COLS] x [0..GRID_ROWS], plus O(1) zero-dead-zone grid lookup table.
  */
 export const KEY_MAP = new Map();
 export const LETTER_KEYS = [];
@@ -150,12 +202,10 @@ export function gridCoordsToKeyId(nx, ny) {
 
 /**
  * Compute ideal KASROZ grid centers for a word (useful for swipe path guides & decoder).
- * Consecutive identical letters are collapsed for continuous glide paths, keeping metadata
- * of whether a double letter occurs (which in swipe typing is often a small pause/loop).
  */
 export function getWordKeySequence(word) {
   const seq = [];
-  for (const ch of word) {
+  for (const ch of String(word || '')) {
     const keyId = charToKeyId(ch);
     if (!keyId) continue;
     const key = KEY_MAP.get(keyId);
@@ -165,7 +215,7 @@ export function getWordKeySequence(word) {
       keyId,
       cx: key.cx,
       cy: key.cy,
-      isUmlaut: Boolean(UMLAUT_TO_BASE[ch.toLowerCase()]),
+      isUmlaut: isDiacriticChar(ch),
       isUpper: ch !== ch.toLowerCase() && ch === ch.toUpperCase(),
     });
   }

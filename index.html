@@ -2,9 +2,16 @@
 <html lang="de" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>KASROZ · Deutsch Tastatur-Trainer</title>
-  <link rel="stylesheet" href="./styles.css?v=15" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#080a0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Master FUTO's KASROZ swipe & tap keyboard layout in German, English, Spanish, French, Italian & Portuguese with Smart SRS." />
+  <title>KASROZ Trainer · Swipe & Tap Mastery</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
 </head>
 <body>
   <div class="app-shell">
@@ -13,8 +20,16 @@
       <div class="brand">
         <div class="brand-badge" aria-hidden="true">K</div>
         <div>
-          <h1 class="brand-title">KASROZ <span class="brand-sub">Deutsch</span></h1>
+          <h1 class="brand-title">KASROZ</h1>
         </div>
+        <select id="practiceLangSelect" class="lang-select-pill" aria-label="Practice language" title="Übungssprache / Practice language">
+          <option value="de">🇩🇪 DE</option>
+          <option value="en">🇬🇧 EN</option>
+          <option value="es">🇪🇸 ES</option>
+          <option value="fr">🇫🇷 FR</option>
+          <option value="it">🇮🇹 IT</option>
+          <option value="pt">🇵🇹 PT</option>
+        </select>
       </div>
 
       <button id="stageSelectorBtn" class="stage-pill" type="button" title="Stufe wählen">
@@ -419,7 +434,43 @@
             <option value="light">Hell</option>
           </select>
         </div>
+
+        <div class="about-card">
+          <div class="about-title">KASROZ Trainer · v1.0.0</div>
+          <p class="about-text" data-i18n="aboutLicenseText">
+            Inoffizieller Begleit-Trainer für das KASROZ-Layout von FUTO (Apache-2.0 Lizenz, futo-org/futo-keyboard-layouts). 100% offline, keine Werbung, kein Tracking.
+          </p>
+          <div class="about-links">
+            <a href="./privacy.html" target="_blank" rel="noopener" data-i18n="privacyLink">Datenschutz / Privacy Policy</a>
+          </div>
+        </div>
       </div>
+    </div>
+  </div>
+
+  <!-- First-Launch Onboarding Modal (only shown for brand-new learners with 0 words) -->
+  <div id="welcomeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="modal-panel welcome-panel">
+      <div class="brand-badge" style="width:46px;height:46px;font-size:24px;margin:0 auto;">K</div>
+      <h2 id="welcomeTitle" data-i18n="welcomeTitle">Willkommen beim KASROZ Trainer</h2>
+      <p class="modal-sub" data-i18n="welcomeSub">Meistere FUTOs Wisch- & Tipp-Layout mit echtem Muskelgedächtnis.</p>
+
+      <div class="welcome-lang-grid" id="welcomeLangGrid">
+        <button type="button" class="welcome-lang-btn" data-plang="en">🇬🇧 English</button>
+        <button type="button" class="welcome-lang-btn" data-plang="de">🇩🇪 Deutsch</button>
+        <button type="button" class="welcome-lang-btn" data-plang="es">🇪🇸 Español</button>
+        <button type="button" class="welcome-lang-btn" data-plang="fr">🇫🇷 Français</button>
+        <button type="button" class="welcome-lang-btn" data-plang="it">🇮🇹 Italiano</button>
+        <button type="button" class="welcome-lang-btn" data-plang="pt">🇵🇹 Português</button>
+      </div>
+
+      <ul class="welcome-steps">
+        <li data-i18n="welcomeStep1">10× mit Pfad-Hilfe pro Wort, bis das Muster sitzt.</li>
+        <li data-i18n="welcomeStep2">5× schnell &amp; ohne Hilfe, um das nächste häufige Wort freizuschalten.</li>
+        <li data-i18n="welcomeStep3">Smart SRS wiederholt Problemwörter automatisch — fließend ohne Stopp.</li>
+      </ul>
+
+      <button id="welcomeStartBtn" class="primary-btn" style="width:100%;padding:12px;" type="button" data-i18n="welcomeStart">Los geht’s →</button>
     </div>
   </div>
 
@@ -509,6 +560,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=15"></script>
+  <script type="module" src="./js/app.js?v=16"></script>
 </body>
 </html>

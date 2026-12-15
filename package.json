@@ -1,12 +1,13 @@
 {
-  "name": "kasroz-deutsch-trainer",
+  "name": "kasroz-trainer",
   "version": "1.0.0",
   "type": "module",
-  "description": "Interactive German keyboard trainer for FUTO's KASROZ 4-6-6-6-4 ortho swipe & tap layout",
+  "description": "Interactive multilingual keyboard trainer (DE/EN/ES/FR/IT/PT) for FUTO's KASROZ 4-6-6-6-4 ortho swipe & tap layout",
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",
     "test": "node tests/verify.mjs",
-    "deploy": "rsync -a --delete index.html styles.css js /srv/www/kasroz/"
+    "build:www": "node scripts/build-www.mjs",
+    "deploy": "rsync -a --delete index.html styles.css manifest.webmanifest sw.js privacy.html icons js /srv/www/kasroz/"
   }
 }

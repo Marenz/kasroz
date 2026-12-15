@@ -3,3 +3,11 @@ node_modules/
 *.log
 *.tmp
 enable-caddy-sync.sh
+www/
+android/
+ios/
+assets/
+*.jks
+*.keystore
+*.aab
+*.apk

@@ -1,4 +1,7 @@
-import { buildSmartSRSQueue } from './srs.js?v=15';
+import { buildSmartSRSQueue } from './srs.js?v=16';
+import { SUPPORTED_LANGUAGES, EXTRA_LANGUAGE_PACKS } from './languages.js?v=16';
+
+export { SUPPORTED_LANGUAGES };
 
 /**
  * German Frequency-Ordered Curriculum & Lexicon for KASROZ Trainer
@@ -347,6 +350,22 @@ function buildDictionary() {
 }
 
 export const GERMAN_DICTIONARY = buildDictionary();
+
+/**
+ * Get the curriculum stages for any supported practice language ('de', 'en', 'es', 'fr', 'it', 'pt').
+ */
+export function getCurriculumForLang(langCode = 'de') {
+  if (langCode === 'de') return CURRICULUM;
+  return EXTRA_LANGUAGE_PACKS[langCode]?.curriculum || CURRICULUM;
+}
+
+/**
+ * Get the frequency-ranked swipe dictionary for any supported practice language.
+ */
+export function getDictionaryForLang(langCode = 'de') {
+  if (langCode === 'de') return GERMAN_DICTIONARY;
+  return EXTRA_LANGUAGE_PACKS[langCode]?.dictionary || GERMAN_DICTIONARY;
+}
 
 /**
  * Sample a sequence of words for a lesson.
