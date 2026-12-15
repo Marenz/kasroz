@@ -1,4 +1,4 @@
-import { buildSmartSRSQueue } from './srs.js?v=14';
+import { buildSmartSRSQueue } from './srs.js?v=15';
 
 /**
  * German Frequency-Ordered Curriculum & Lexicon for KASROZ Trainer

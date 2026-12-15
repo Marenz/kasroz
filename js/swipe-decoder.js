@@ -7,8 +7,8 @@
  * umlauts (ä/ö/ü/ß) from their base keys (a/o/u/s).
  */
 
-import { KEY_MAP, normalizeForSwipe } from './layout.js?v=14';
-import { GERMAN_DICTIONARY } from './corpus.js?v=14';
+import { KEY_MAP, normalizeForSwipe } from './layout.js?v=15';
+import { GERMAN_DICTIONARY } from './corpus.js?v=15';
 
 const RESAMPLE_POINTS = 36;
 

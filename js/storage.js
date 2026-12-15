@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'dark',             // 'dark' | 'light'
   wordCount: 5,
   wordCountCustomized: false,
+  lastStageId: null,
   customText: 'Übung macht den Meister! Mit dem KASROZ-Layout schreibe ich jeden Tag flüssiger auf Deutsch.',
 };
 

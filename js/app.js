@@ -14,9 +14,9 @@ import {
   normalizeForSwipe,
   getWordKeySequence,
   gridCoordsToKeyId,
-} from './layout.js?v=14';
-import { CURRICULUM, generateLessonItems } from './corpus.js?v=14';
-import { KasrozSwipeDecoder } from './swipe-decoder.js?v=14';
+} from './layout.js?v=15';
+import { CURRICULUM, generateLessonItems } from './corpus.js?v=15';
+import { KasrozSwipeDecoder } from './swipe-decoder.js?v=15';
 import {
   hydrateState,
   loadState,
@@ -30,7 +30,7 @@ import {
   flushSyncBeacon,
   logAttemptTelemetry,
   getSyncStatus,
-} from './storage.js?v=14';
+} from './storage.js?v=15';
 import {
   computeWpm,
   canonicalWordKey,
@@ -45,8 +45,8 @@ import {
   pickNextFlowWord,
   getRecentTimingAverages,
   refreshAllWordStats,
-} from './srs.js?v=14';
-import { sound, triggerHaptic } from './audio.js?v=14';
+} from './srs.js?v=15';
+import { sound, triggerHaptic } from './audio.js?v=15';
 
 /* ---------- i18n Strings ---------- */
 const I18N = {
@@ -165,6 +165,7 @@ const I18N = {
     toastUnlockedNew: (doneW, newW) => `✓ „${doneW}“ gemeistert! Neu im Pool: „${newW}“`,
     toastWordMastered: (doneW) => `✓ „${doneW}“ gemeistert!`,
     toastStageComplete: (title) => `🏆 Alle Wörter in „${title}“ gemeistert!`,
+    toastStageAutoAdvance: (doneTitle, nextTitle) => `🏆 „${doneTitle}“ komplett gemeistert! Weiter mit ${nextTitle}`,
     toastNextStageBtn: 'Nächste Stufe →',
     guideLabels: { always: 'Hilfe: Immer', auto: 'Hilfe: Auto', mistake: 'Hilfe: Fehler', off: 'Hilfe: Aus' },
     noneYet: 'Noch keine Daten — übe einfach ein paar Wörter!',
@@ -310,6 +311,7 @@ const I18N = {
     toastUnlockedNew: (doneW, newW) => `✓ Mastered "${doneW}"! Unlocked: "${newW}"`,
     toastWordMastered: (doneW) => `✓ Mastered "${doneW}"!`,
     toastStageComplete: (title) => `🏆 All words mastered in "${title}"!`,
+    toastStageAutoAdvance: (doneTitle, nextTitle) => `🏆 "${doneTitle}" 100% mastered! Moving on to ${nextTitle}`,
     toastNextStageBtn: 'Next Stage →',
     guideLabels: { always: 'Guide: Always', auto: 'Guide: Auto', mistake: 'Guide: On Miss', off: 'Guide: Off' },
     noneYet: 'No data yet — practice a few words first!',
@@ -1362,8 +1364,20 @@ function completeCurrentWord(viaSwipe) {
 
     sound.playSessionComplete();
     if (activePoolInfo.allStageMastered) {
-      const stageName = (state.settings.uiLang === 'en' ? currentStage.titleEn : currentStage.titleDe).replace(/^Stufe \d+ · |^Stage \d+ · /, '');
-      showUnlockToast(t('toastStageComplete')(stageName), true);
+      const doneName = (state.settings.uiLang === 'en' ? currentStage.titleEn : currentStage.titleDe).replace(/^Stufe \d+ · |^Stage \d+ · /, '');
+      const nextWordStage = findNextUnmasteredWordStage(currentStage.id);
+      if (nextWordStage) {
+        // Seamlessly roll right into the next stage without interrupting endless flow!
+        currentStage = nextWordStage;
+        state.settings.lastStageId = nextWordStage.id;
+        refreshActivePool();
+        lessonQueue.splice(wordIndex + 1);
+        const nextName = state.settings.uiLang === 'en' ? nextWordStage.titleEn : nextWordStage.titleDe;
+        updateStageHeaderUI();
+        showUnlockToast(t('toastStageAutoAdvance')(doneName, nextName), false);
+      } else {
+        showUnlockToast(t('toastStageComplete')(doneName), true);
+      }
     } else if (newlyUnlocked) {
       showUnlockToast(t('toastUnlockedNew')(targetWord, newlyUnlocked), false);
     } else {
@@ -1955,6 +1969,41 @@ function updateSRSQuickBadge() {
 }
 
 /* ---------- Endless Flow Lifecycle ---------- */
+function getAllMasteredWordsAcrossStages() {
+  return Object.values(state.wordStats || {})
+    .filter((r) => isWordMastered(r))
+    .map((r) => r.word);
+}
+
+function findNextUnmasteredWordStage(afterStageId = null) {
+  const wordStages = CURRICULUM.filter((s) => s.mode === 'words');
+  let startIdx = 0;
+  if (afterStageId) {
+    const idx = wordStages.findIndex((s) => s.id === afterStageId);
+    if (idx >= 0) startIdx = idx + 1;
+  }
+  for (let i = startIdx; i < wordStages.length; i++) {
+    const info = getActiveWorkingPool(state.wordStats, wordStages[i].words, state.settings.wordCount);
+    if (!info.allStageMastered) return wordStages[i];
+  }
+  return null;
+}
+
+function resolveInitialStage() {
+  const saved = state.settings.lastStageId
+    ? CURRICULUM.find((s) => s.id === state.settings.lastStageId)
+    : null;
+  const candidate = saved || CURRICULUM[0];
+  if (candidate.mode === 'words') {
+    const info = getActiveWorkingPool(state.wordStats, candidate.words, state.settings.wordCount);
+    if (info.allStageMastered) {
+      const next = findNextUnmasteredWordStage(candidate.id) || findNextUnmasteredWordStage(null);
+      if (next) return { stage: next, autoAdvancedFrom: candidate };
+    }
+  }
+  return { stage: candidate, autoAdvancedFrom: null };
+}
+
 function refreshActivePool() {
   if (currentStage.mode === 'words') {
     activePoolInfo = getActiveWorkingPool(state.wordStats, currentStage.words, state.settings.wordCount);
@@ -1968,7 +2017,9 @@ function ensureRollingQueueBuffer(minAhead = 10) {
     const lastQueued = lessonQueue[lessonQueue.length - 1]?.word || null;
 
     if (currentStage.mode === 'words') {
-      const next = pickNextFlowWord(state.wordStats, activePoolInfo.activeWords, activePoolInfo.masteredWords, {
+      // Review pool includes ALL mastered words across earlier stages too so Stage 1 words stay sharp!
+      const globalMastered = getAllMasteredWordsAcrossStages();
+      const next = pickNextFlowWord(state.wordStats, activePoolInfo.activeWords, globalMastered, {
         lastWord: lastQueued,
         recentWords: recentFlowWords,
         wordsSinceSrsReview,
@@ -2009,6 +2060,10 @@ function ensureRollingQueueBuffer(minAhead = 10) {
 function startStage(stage, opts = {}) {
   currentStage = stage;
   focusProblemsOnlyMode = Boolean(opts.focusProblemsOnly);
+  if (opts.persistSelection) {
+    state.settings.lastStageId = stage.id;
+    saveState(state);
+  }
   refreshActivePool();
 
   lessonQueue = [];
@@ -2077,10 +2132,23 @@ function renderStageModal() {
 
   for (const stage of CURRICULUM) {
     const prog = state.stageProgress[stage.id];
-    const stars = prog ? '★'.repeat(prog.stars) + '☆'.repeat(3 - prog.stars) : '☆☆☆';
-    const bestMeta = prog
+    const poolInfo = stage.mode === 'words'
+      ? getActiveWorkingPool(state.wordStats, stage.words, state.settings.wordCount)
+      : null;
+
+    let stars = prog ? '★'.repeat(prog.stars) + '☆'.repeat(3 - prog.stars) : '☆☆☆';
+    let bestMeta = prog
       ? `${prog.bestWpm} WPM · ${prog.bestAcc}%`
       : isEn ? 'Not started' : 'Noch offen';
+
+    if (poolInfo) {
+      if (poolInfo.allStageMastered) {
+        stars = '★★★';
+        bestMeta = `✓ ${poolInfo.masteredCount}/${poolInfo.totalStageWords}`;
+      } else if (poolInfo.masteredCount > 0) {
+        bestMeta = `${poolInfo.masteredCount}/${poolInfo.totalStageWords} ${isEn ? 'mastered' : 'gemeistert'}`;
+      }
+    }
 
     const card = document.createElement('button');
     card.type = 'button';
@@ -2103,7 +2171,7 @@ function renderStageModal() {
         el.customTextInput.focus();
       } else {
         el.customTextPanel.classList.add('hidden');
-        startStage(stage);
+        startStage(stage, { persistSelection: true });
         closeModal('stageModal');
       }
     });
@@ -2579,7 +2647,8 @@ function bindEvents() {
       refreshAllWordStats(state.wordStats);
       saveState(state);
       applySettingsToUI();
-      startStage(currentStage);
+      const resolved = resolveInitialStage();
+      startStage(resolved.stage, { persistSelection: true });
       renderAnalyticsModal();
 
       const wordsDone = state.totals?.wordsCompleted || 0;
@@ -2726,7 +2795,15 @@ refreshAllWordStats(state.wordStats);
 buildKeyboardDOM();
 bindEvents();
 applySettingsToUI();
-startStage(CURRICULUM[0]);
+{
+  const resolved = resolveInitialStage();
+  startStage(resolved.stage);
+  if (resolved.autoAdvancedFrom) {
+    const doneName = (state.settings.uiLang === 'en' ? resolved.autoAdvancedFrom.titleEn : resolved.autoAdvancedFrom.titleDe).replace(/^Stufe \d+ · |^Stage \d+ · /, '');
+    const nextName = state.settings.uiLang === 'en' ? resolved.stage.titleEn : resolved.stage.titleDe;
+    showUnlockToast(t('toastStageAutoAdvance')(doneName, nextName), false);
+  }
+}
 
 // Bidirectional startup sync: uploads existing phone localStorage to fortuna OR hydrates from server
 syncStateOnStartup(state).then(({ state: synced, changed }) => {
@@ -2734,7 +2811,8 @@ syncStateOnStartup(state).then(({ state: synced, changed }) => {
     state = synced;
     refreshAllWordStats(state.wordStats);
     applySettingsToUI();
-    startStage(currentStage);
+    const resolved = resolveInitialStage();
+    startStage(resolved.stage);
   }
   updateSyncBadge();
 });
